@@ -67,12 +67,19 @@ func ecdsaOnlyCertificates(get func(*tls.ClientHelloInfo) (*tls.Certificate, err
 		if !clientAcceptsECDSAP256(hello) {
 			return nil, errClientNeedsRSA
 		}
-		// autocert picks the key type from TLS 1.2 cipher suites. For a
-		// client that offers only TLS 1.3 suites, add the ECDHE-ECDSA suite
-		// it implicitly supports so autocert selects the ECDSA certificate.
-		if !slices.ContainsFunc(hello.CipherSuites, isECDHEECDSASuite) {
+		// autocert picks the key type with TLS 1.2 rules: it wants an
+		// ECDHE-ECDSA cipher suite and, if groups are listed, P-256 among
+		// them. In TLS 1.3 neither says anything about the certificate,
+		// which clientAcceptsECDSAP256 already checked against
+		// signature_algorithms, so fill both in on a copy of the hello.
+		if slices.Contains(hello.SupportedVersions, tls.VersionTLS13) {
 			h := *hello
-			h.CipherSuites = append(slices.Clone(hello.CipherSuites), tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+			if !slices.ContainsFunc(h.CipherSuites, isECDHEECDSASuite) {
+				h.CipherSuites = append(slices.Clone(h.CipherSuites), tls.TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256)
+			}
+			if h.SupportedCurves != nil && !slices.Contains(h.SupportedCurves, tls.CurveP256) {
+				h.SupportedCurves = append(slices.Clone(h.SupportedCurves), tls.CurveP256)
+			}
 			hello = &h
 		}
 		cert, err := get(hello)

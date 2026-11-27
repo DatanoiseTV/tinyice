@@ -103,6 +103,16 @@ var (
 		SignatureSchemes:  []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256, tls.PSSWithSHA256, tls.Ed25519},
 		SupportedVersions: []uint16{tls.VersionTLS13},
 	}
+	// A TLS 1.3 client whose supported_groups has no P-256 (only the hybrid
+	// post-quantum group). TLS 1.3 ties the certificate to
+	// signature_algorithms only, but autocert also checks the groups.
+	helloTLS13PQGroupOnly = &tls.ClientHelloInfo{
+		ServerName:        testDomain,
+		CipherSuites:      []uint16{tls.TLS_AES_128_GCM_SHA256},
+		SupportedCurves:   []tls.CurveID{tls.X25519MLKEM768},
+		SignatureSchemes:  []tls.SignatureScheme{tls.ECDSAWithP256AndSHA256, tls.PSSWithSHA256},
+		SupportedVersions: []uint16{tls.VersionTLS13},
+	}
 	helloRSAOnly = &tls.ClientHelloInfo{
 		ServerName:        testDomain,
 		CipherSuites:      []uint16{tls.TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256},
@@ -124,6 +134,7 @@ func TestECDSAOnlyCertificates(t *testing.T) {
 	}{
 		{"tls12 ecdsa client", helloTLS12ECDSA, false, false},
 		{"tls13-only client", helloTLS13Only, true, false},
+		{"tls13 client without p256 group", helloTLS13PQGroupOnly, true, false},
 		{"rsa-only client", helloRSAOnly, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -186,6 +197,18 @@ func TestECDSAOnlyHandshake(t *testing.T) {
 	}
 	if st.CurveID != tls.X25519MLKEM768 {
 		t.Fatalf("key exchange %v, want X25519MLKEM768", st.CurveID)
+	}
+
+	st, err = handshake(&tls.Config{
+		ServerName:         testDomain,
+		InsecureSkipVerify: true,
+		CurvePreferences:   []tls.CurveID{tls.X25519MLKEM768},
+	})
+	if err != nil {
+		t.Fatalf("client offering only X25519MLKEM768: %v", err)
+	}
+	if _, ok := st.PeerCertificates[0].PublicKey.(*ecdsa.PublicKey); !ok || st.CurveID != tls.X25519MLKEM768 {
+		t.Fatalf("PQ-only client got %T key over %v", st.PeerCertificates[0].PublicKey, st.CurveID)
 	}
 
 	_, err = handshake(&tls.Config{
