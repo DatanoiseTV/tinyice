@@ -158,6 +158,9 @@ func NewServer(cfg *config.Config, authLog *zap.SugaredLogger, version, commit, 
 		RPOrigins:             rpOrigins,
 		AttestationPreference: protocol.PreferNoAttestation,
 	})
+	if old := rsaPasskeys(cfg.Users); len(old) > 0 {
+		logger.L.Warnf("Passkeys with RSA keys still registered (they sign in, but new passkeys cannot use RSA; register a new one and remove these): %v", old)
+	}
 
 	// Default the health monitor to auto-remove streams that have been
 	// silent for 2 minutes — without this the feature exists but is

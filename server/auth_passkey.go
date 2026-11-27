@@ -63,7 +63,7 @@ func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Reque
 	}
 
 	wUser := &webAuthnUser{user: user}
-	options, sessionData, err := s.webAuthn.BeginRegistration(wUser)
+	options, sessionData, err := s.webAuthn.BeginRegistration(wUser, webauthn.WithCredentialParameters(passkeyCredentialParameters()))
 	if err != nil {
 		jsonError(w, "Failed to begin registration: "+err.Error(), http.StatusInternalServerError)
 		return

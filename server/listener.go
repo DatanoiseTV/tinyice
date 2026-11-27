@@ -303,7 +303,11 @@ func (s *Server) startHTTPS(handler http.Handler, addr string) error {
 		IdleTimeout:       120 * time.Second,
 	}
 	if s.certManager != nil {
-		httpsSrv.TLSConfig = s.certManager.TLSConfig()
+		tlsCfg := s.certManager.TLSConfig()
+		tlsCfg.GetCertificate = ecdsaOnlyCertificates(s.certManager.GetCertificate)
+		httpsSrv.TLSConfig = tlsCfg
+	} else {
+		warnIfRSAKeyPair(s.Config.CertFile, s.Config.KeyFile)
 	}
 	s.httpServers = append(s.httpServers, httpsSrv)
 

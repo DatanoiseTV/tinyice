@@ -5,6 +5,24 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- **No RSA certificates.** With `auto_https`, TinyIce no longer obtains or
+  serves the RSA-2048 fallback certificate that autocert keeps next to the
+  ECDSA P-256 one. A client that cannot verify ECDSA now fails the TLS
+  handshake instead of being given RSA. Clients that offer only TLS 1.3 cipher
+  suites, which autocert used to treat as RSA-only, get the ECDSA certificate.
+  Key exchange stays on Go's default hybrid post-quantum `X25519MLKEM768`. A
+  `cert_file` with an RSA key is still served and logs a warning at startup.
+- **New passkeys cannot use RSA.** Registration offers ML-DSA-65/44/87 (builds
+  with Go 1.27 or newer), EdDSA and ECDSA P-256/384/521; RS256/384/512 and
+  PS256/384/512 are no longer accepted. Passkeys registered with an RSA key
+  still sign in and are listed in a startup warning so they can be replaced.
+- Release binaries are built with Go 1.27, so they include ML-DSA passkey
+  verification.
+
 ## [2.13.0] - 2026-11-14
 
 ### Added
