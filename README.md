@@ -162,6 +162,10 @@ ready-to-paste encoder settings for your mount. Then sign in at **/admin**.
 | **Browser** | Admin → **Go Live** for WebRTC mic/line broadcasting |
 | **Files** | Configure an [AutoDJ](https://github.com/DatanoiseTV/tinyice/wiki/AutoDJ) pointed at a directory of audio files |
 
+Behind a default-deny firewall, set `TINYICE_WEBRTC_UDP_PORTS=40000-40099`
+(any range) and open that UDP range, so browser Go Live and WebRTC playback
+connect. Unset, WebRTC uses a random UDP port per connection.
+
 More ingest detail: **[Streaming Sources](https://github.com/DatanoiseTV/tinyice/wiki/Streaming-Sources)**.
 
 ---

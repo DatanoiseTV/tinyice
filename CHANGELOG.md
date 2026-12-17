@@ -5,7 +5,29 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.14.0] - 2026-12-17
+
+### Added
+
+- **Go Live shows where listeners hear you and how to send from an encoder.**
+  A Listen panel lists the player page and the stream URL with copy buttons;
+  an Other apps panel gives the Icecast 2 source settings for BUTT, Mixxx,
+  OBS or ffmpeg for the same mount (#74).
+- `TINYICE_WEBRTC_UDP_PORTS="min-max"` keeps WebRTC ICE on a fixed UDP port
+  range, so Go Live and WebRTC playback work behind a default-deny firewall
+  with only that range open. Unset keeps the random-port behaviour (#73).
+
+### Fixed
+
+- A transcoder fed from a relayed MP3 mount never started ("decode: unknown
+  audio format"): the decoder joined the buffer mid-frame. It now starts on
+  an MPEG audio frame header (#73); the frame scan also rejects invalid
+  bitrate and sample-rate values so it does not lock onto false syncs.
+
+### Security
+
+- `datarhei/gosrt` 0.13.0: fixes a crafted packet that could panic an SRT
+  listener (fixed upstream in 0.12.0) (#77).
 
 ### Changed
 
@@ -22,6 +44,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   still sign in and are listed in a startup warning so they can be replaced.
 - Release binaries are built with Go 1.27, so they include ML-DSA passkey
   verification.
+- Dependency updates: pion/webrtc 4.2.29, go-oidc 3.22.0, go-webauthn 0.18.2,
+  opus-go 1.7.1, golang.org/x/crypto 0.58.0 and others (#77); Docker base
+  image Alpine 3.25 (#76).
 
 ## [2.13.0] - 2026-11-14
 
@@ -1008,6 +1033,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   this release line as `daf5368`). The previous full-lock fan-
   out was the dominant lock-contention vector under load.
 
+[2.14.0]: https://github.com/DatanoiseTV/tinyice/releases/tag/v2.14.0
 [2.13.0]: https://github.com/DatanoiseTV/tinyice/releases/tag/v2.13.0
 [2.12.3]: https://github.com/DatanoiseTV/tinyice/releases/tag/v2.12.3
 [2.12.2]: https://github.com/DatanoiseTV/tinyice/releases/tag/v2.12.2
