@@ -184,15 +184,20 @@ func (cb *CircularBuffer) FindNextMP3FrameLocked(start int64) int64 {
 		start = oldest
 	}
 
-	for pos := start; pos+1 < cb.Head; pos++ {
+	for pos := start; pos+2 < cb.Head; pos++ {
 		first := cb.Data[pos%cb.Size]
 		second := cb.Data[(pos+1)%cb.Size]
+		third := cb.Data[(pos+2)%cb.Size]
 		if first != 0xFF || second&0xE0 != 0xE0 {
 			continue
 		}
 		// The MPEG standard does not use version 01 or layer 00.
 		// This check stops most random 0xFFE0 bit patterns.
 		if (second>>3)&0x03 == 0x01 || (second>>1)&0x03 == 0x00 {
+			continue
+		}
+		// Bitrate index 1111 and sample-rate index 11 are invalid too.
+		if third>>4 == 0x0F || (third>>2)&0x03 == 0x03 {
 			continue
 		}
 		return pos

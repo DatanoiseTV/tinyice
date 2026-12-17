@@ -40,3 +40,14 @@ func TestFindNextMP3FrameLockedAcrossWrap(t *testing.T) {
 		t.Fatalf("expected header at offset 7, got %d", got)
 	}
 }
+
+func TestFindNextMP3FrameLockedRejectsBadBitrateAndSampleRate(t *testing.T) {
+	cb := NewCircularBuffer(64)
+	// FF FB F0: bitrate index 1111 (bad). FF FB 9C: sample rate 11 (reserved).
+	// FF FB 90: valid 128 kbit/s, 44.1 kHz.
+	cb.Write([]byte{0xFF, 0xFB, 0xF0, 0xFF, 0xFB, 0x9C, 0xFF, 0xFB, 0x90, 0x64})
+
+	if got := cb.FindNextMP3FrameLocked(0); got != 6 {
+		t.Fatalf("expected header at offset 6, got %d", got)
+	}
+}
