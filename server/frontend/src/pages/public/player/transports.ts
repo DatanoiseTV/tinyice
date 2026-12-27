@@ -59,27 +59,25 @@ export async function attachWHEP(path: string, el: HTMLMediaElement): Promise<((
   }
 }
 
-/**
- * Attach HLS. Safari / iOS / Android Chrome play it natively, so the 120 KB
- * hls.js bundle is only fetched where it is needed. Returns null for native
- * playback.
- */
-export async function attachHLS(url: string, el: HTMLMediaElement): Promise<HlsHandle | null> {
-  if (el.canPlayType('application/vnd.apple.mpegurl')) {
+/** Prefer MSE on desktop Chromium. Its native HLS support can report
+ * playable while stalling on separate audio and video renditions. */
+export async function attachHLS(url: string, el: HTMLMediaElement, current = () => true): Promise<HlsHandle | null> {
+  if (el.canPlayType('application/vnd.apple.mpegurl') && /Apple/.test(navigator.vendor)) {
     el.src = url
     return null
   }
   const { default: Hls } = await import('hls.js')
+  if (!current()) return null
   if (!Hls.isSupported()) {
     el.src = url
     return null
   }
-  // lowLatencyMode needs LL-HLS tags (#EXT-X-PART) which the server does not
-  // emit; with plain short segments it chases the live edge and judders.
-  // liveSyncDuration keeps a few segments of headroom for jitter and
-  // maxBufferLength caps the forward buffer.
-  const hls = new Hls({ enableWorker: true, liveSyncDuration: 6, liveMaxLatencyDuration: 30, maxBufferLength: 30, backBufferLength: 60 })
-  hls.loadSource(url)
+  const hls = new Hls({
+    enableWorker: true, lowLatencyMode: false, startLevel: 0,
+    liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 10,
+    maxBufferLength: 30, backBufferLength: 30,
+  })
   hls.attachMedia(el)
+  hls.loadSource(url)
   return hls as unknown as HlsHandle
 }

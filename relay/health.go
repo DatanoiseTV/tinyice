@@ -111,6 +111,7 @@ func (hm *HealthMonitor) check() {
 		stream.mu.RLock()
 		lastData := stream.LastDataReceived
 		started := stream.Started
+		hls, online := stream.hlsReserved, stream.SourceIP != ""
 		stream.mu.RUnlock()
 
 		checkTime := lastData
@@ -119,6 +120,14 @@ func (hm *HealthMonitor) check() {
 		}
 
 		newStatus := calculateHealthStatus(checkTime)
+		// HLS is requested on demand and never writes to the audio buffer.
+		// Its relay loop probes the manifest even when no viewers are present.
+		if hls {
+			newStatus = StatusDead
+			if online {
+				newStatus = StatusHealthy
+			}
+		}
 		oldStatus, known := hm.lastStatus[ss.MountName]
 		if !known {
 			oldStatus = StatusHealthy
@@ -141,7 +150,7 @@ func (hm *HealthMonitor) check() {
 			}
 		}
 
-		if hm.autoRemoveDead && newStatus == StatusDead {
+		if hm.autoRemoveDead && !hls && newStatus == StatusDead {
 			silence := time.Since(checkTime)
 			if silence > hm.deadTimeout {
 				// Transcoded outputs are tied to a configured input

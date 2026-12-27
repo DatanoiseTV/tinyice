@@ -54,7 +54,11 @@ func (s *Stream) Snapshot() StreamStats {
 	// would surface as 50-60% health on perfectly healthy mounts
 	// nobody happens to be listening to. The upstream source mount
 	// has its own health metric that reflects real-source stalls.
-	if !s.IsTranscoded {
+	if s.hlsReserved {
+		if s.SourceIP == "" {
+			health = 0
+		}
+	} else if !s.IsTranscoded {
 		if !s.LastDataReceived.IsZero() {
 			silence := time.Since(s.LastDataReceived)
 			if silence > 5*time.Second {

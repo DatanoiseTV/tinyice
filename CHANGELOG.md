@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The public stream guide separates live video and audio, with search, saved
   favorites, viewer counts and direct player links.
 
+### Fixed
+
+- Starting playback while the video transport loads now waits for it. Desktop
+  Chromium uses hls.js with a four-segment live buffer. Idle HLS relays stay
+  listed while the server checks their upstream playlists.
+
 ## [2.14.0] - 2026-12-17
 
 ### Added

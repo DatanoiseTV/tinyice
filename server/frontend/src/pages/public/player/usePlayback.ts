@@ -39,6 +39,7 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
   const hlsRef = useRef<HlsHandle | null>(null)
   const whepRef = useRef<(() => void) | null>(null)
   const attachedRef = useRef(false)
+  const pendingVideo = useRef<Promise<boolean> | null>(null)
   const intent = useRef<'play' | 'pause'>('pause')
   const gen = useRef(0)
   const retries = useRef(0)
@@ -63,6 +64,7 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
     whepRef.current?.()
     whepRef.current = null
     attachedRef.current = false
+    pendingVideo.current = null
     const el = elRef.current
     if (el) {
       el.removeAttribute('src')
@@ -81,14 +83,12 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
   }, [])
 
   /** Video mounts attach their source up front so play() runs inside the user gesture (iOS). */
-  const attachVideo = useCallback(async (): Promise<boolean> => {
+  const prepareVideo = useCallback(async (): Promise<boolean> => {
     const el = elRef.current
     if (!el) return false
-    if (attachedRef.current) return true
-    attachedRef.current = true
     const myGen = gen.current
     const { attachHLS, attachWHEP, resolveHLSUrl } = await import('./transports')
-    if (myGen !== gen.current) { attachedRef.current = false; return false }
+    if (myGen !== gen.current) return false
     // hasHLS === false: the server will not build a playlist for this mount
     // (Opus from a WebRTC publisher), so WHEP is the only transport. Do not
     // fall back to a playlist that cannot be parsed.
@@ -97,31 +97,44 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
       const cleanup = await attachWHEP(path, el)
       if (myGen !== gen.current) { cleanup?.(); attachedRef.current = false; return false }
       if (cleanup) { whepRef.current = cleanup; return true }
-      attachedRef.current = false
       if (mustWebRTC) {
         fail('The stream is not available', 'WebRTC negotiation failed. The source may be offline.')
         return false
       }
     }
     const url = await resolveHLSUrl(path)
-    if (myGen !== gen.current) { attachedRef.current = false; return false }
-    hlsRef.current = await attachHLS(url, el)
+    if (myGen !== gen.current) return false
+    const handle = await attachHLS(url, el, () => myGen === gen.current)
+    if (myGen !== gen.current) { handle?.destroy(); return false }
+    hlsRef.current = handle
     // iOS Safari with preload=none can ignore a freshly set src and sit idle
     // with nothing buffered; an explicit load() makes it fetch the playlist.
-    try { el.load() } catch { /* no src */ }
+    if (!handle) el.load()
     return true
   }, [fail, hasHLS, path])
+
+  // A click during the transport import must await the same attachment.
+  // Only teardown invalidates it. Pausing while it loads cancels play alone.
+  const attachVideo = useCallback(() => {
+    if (!pendingVideo.current) {
+      pendingVideo.current = prepareVideo().catch((err) => {
+        fail('Video setup failed', String(err))
+        return false
+      })
+    }
+    return pendingVideo.current
+  }, [prepareVideo, fail])
 
   const start = useCallback(async () => {
     const el = elRef.current
     if (!el) return
-    const myGen = ++gen.current
+    const myGen = hasVideo ? gen.current : ++gen.current
     intent.current = 'play'
     setError(null)
     setPhase(retries.current > 0 ? 'reconnecting' : 'connecting')
     try {
       if (hasVideo) {
-        if (!(await attachVideo())) return
+        if (!(await attachVideo()) || myGen !== gen.current || intent.current !== 'play') return
       } else if (modeRef.current === 'webrtc') {
         if (!attachedRef.current) {
           const { attachWHEP } = await import('./transports')
@@ -156,7 +169,7 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
   }, [attachVideo, fail, hasVideo, path])
 
   const stop = useCallback(() => {
-    gen.current++
+    if (!hasVideo) gen.current++
     intent.current = 'pause'
     retries.current = 0
     clearTimeout(retryTimer.current)

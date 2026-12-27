@@ -85,3 +85,21 @@ func TestHLSRelayResources(t *testing.T) {
 		}
 	}
 }
+
+func TestHLSRelaySurvivesIdleHealthChecks(t *testing.T) {
+	r := NewRelay(false, nil)
+	s := r.GetOrCreateStream("/room")
+	s.hlsReserved = true
+	s.Started = time.Now().Add(-time.Hour)
+	hm := NewHealthMonitor(r).WithAutoRemove(time.Minute)
+	for _, source := range []string{"relay-pull", ""} {
+		s.SetSourceIP(source)
+		hm.check()
+		if _, ok := r.GetStream("/room"); !ok {
+			t.Fatal("configured HLS mount removed by audio inactivity check")
+		}
+		if (s.Snapshot().Health > 0) != (source != "") {
+			t.Fatal("HLS health must follow upstream playlist availability")
+		}
+	}
+}
