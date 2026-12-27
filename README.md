@@ -201,6 +201,13 @@ TinyIce relays the original qualities and alternate audio tracks on demand.
 Viewers share a 24 MiB cache per mount. Use clear MPEG-TS HLS with
 same-origin playlist and segment links. See the [HTTP contract](docs/api-contract.md).
 
+The player switches quality automatically. To offer a lower bandwidth option
+for 16:9 H.264 streams with an alternate AAC audio group, set
+`"hls_360p": true` in the relay entry after checking CPU capacity. This
+requires FFmpeg with libx264 on the server. TinyIce encodes requested
+segments at 640×360, shares them across viewers and runs at most two
+encodes at once. The original renditions pass through unchanged.
+
 For another resolution or bitrate, run the optional
 [H.264 worker](contrib/video-relay/README.md) on the server or a separate
 encoder host. It supports VideoToolbox, VAAPI, NVENC and profiled CPU encoding.

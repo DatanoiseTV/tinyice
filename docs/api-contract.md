@@ -10,3 +10,8 @@ media playlist with local references. Clients follow those references at
 IDs are opaque, mount scoped and temporary. Segments support byte ranges.
 Missing references return 404, disabled mounts 403, failed upstream reads 502.
 Only same-origin clear MPEG-TS HLS playlists and segments are supported.
+
+Setting `hls_360p` on a relay adds an on-demand 640×360 H.264 rendition
+to compatible master playlists. It shares the upstream audio group and uses
+the same local resource routes. The lowest eligible 16:9 AVC rendition above
+360p supplies video. FFmpeg with libx264 is required on the TinyIce host.

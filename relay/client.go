@@ -81,10 +81,10 @@ func NewRelayManager(r *Relay) *RelayManager {
 }
 
 func (rm *RelayManager) StartRelay(url, mount, password string, burstSize int, visible bool) {
-	rm.StartNamedRelay(url, mount, password, burstSize, visible, "")
+	rm.StartNamedRelay(url, mount, password, burstSize, visible, "", false)
 }
 
-func (rm *RelayManager) StartNamedRelay(url, mount, password string, burstSize int, visible bool, name string) {
+func (rm *RelayManager) StartNamedRelay(url, mount, password string, burstSize int, visible bool, name string, low bool) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 
@@ -106,6 +106,7 @@ func (rm *RelayManager) StartNamedRelay(url, mount, password string, burstSize i
 	rm.instances[mount] = inst
 
 	if h := newHLSRelay(ctx, rm.client, inst); h != nil {
+		h.low = low
 		inst.hls = h
 		go h.run(rm.relay, inst, name)
 		return

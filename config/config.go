@@ -92,6 +92,7 @@ type APIToken struct {
 }
 
 type RelayConfig struct {
+	HLS360p   bool   `json:"hls_360p,omitempty"`
 	URL       string `json:"url"`      // e.g. http://master:8000/stream
 	Mount     string `json:"mount"`    // Local mount point
 	Password  string `json:"password"` // If the master requires one

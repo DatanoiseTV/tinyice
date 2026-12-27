@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Optional on-demand 360p video for adaptive HLS playback on slow links.
+
 - HLS video relays preserve upstream variants and alternate audio. The optional
   FFmpeg worker can create a separate H.264 rendition using hardware or a
   CPU that passes a local capacity check.

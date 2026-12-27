@@ -80,7 +80,7 @@ func TestHLSRelayResources(t *testing.T) {
 	}
 	get("/room/relay-hls/unknown.ts", 404)
 	for _, ref := range []string{"https://example.org/a.ts", "file:///tmp/x.ts", "#EXT-X-KEY:METHOD=AES-128,URI=\"key.ts\"", "map.mp4"} {
-		if _, err := h.rewrite(h.root, []byte("#EXTM3U\n"+ref+"\nok.ts")); err == nil {
+		if _, err := h.rewritePlaylist(h.root, []byte("#EXTM3U\n"+ref+"\nok.ts"), false); err == nil {
 			t.Errorf("accepted %s", ref)
 		}
 	}
@@ -102,4 +102,20 @@ func TestHLSRelaySurvivesIdleHealthChecks(t *testing.T) {
 			t.Fatal("HLS health must follow upstream playlist availability")
 		}
 	}
+}
+
+func TestHLSAdaptiveVariant(t *testing.T) {
+	h := newHLSRelay(t.Context(), http.DefaultClient, &RelayInstance{URL: "https://example.org/master.m3u8", Mount: "/live"})
+	data := []byte("#EXTM3U\n#EXT-X-STREAM-INF:RESOLUTION=1920x1080,CODECS=\"avc1.640828,mp4a.40.2\",BANDWIDTH=3300000,AUDIO=\"main\"\nHD.m3u8\n#EXT-X-STREAM-INF:RESOLUTION=1024x576,CODECS=\"avc1.64081f,mp4a.40.2\",BANDWIDTH=1100000,AUDIO=\"main\"\nSD.m3u8\n")
+	h.low = true
+	out, err := h.rewritePlaylist(h.root, data, false)
+	if err != nil || !strings.Contains(string(out), "RESOLUTION=640x360") || strings.Count(string(out), "AUDIO=\"main\"") != 3 {
+		t.Fatalf("%s %v", out, err)
+	}
+	for id, obj := range h.refs {
+		if strings.HasPrefix(id, "low-") && obj.url.Path == "/SD.m3u8" {
+			return
+		}
+	}
+	t.Fatal("no rendition derived from SD")
 }

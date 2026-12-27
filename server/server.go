@@ -961,5 +961,12 @@ func (s *Server) startRelay(url, mount, password string, burst int, visible bool
 	if adv := s.Config.AdvancedMounts[mount]; adv != nil {
 		name = adv.NameOverride
 	}
-	s.RelayM.StartNamedRelay(url, mount, password, burst, visible, name)
+	low := false
+	for _, rc := range s.Config.Relays {
+		if rc.Mount == mount {
+			low = rc.HLS360p
+			break
+		}
+	}
+	s.RelayM.StartNamedRelay(url, mount, password, burst, visible, name, low)
 }

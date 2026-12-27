@@ -20,6 +20,7 @@ const HLSContentType = "application/vnd.apple.mpegurl"
 // Only references discovered in upstream manifests can be requested.
 // The cache shares concurrent downloads and bounds retained data per mount.
 type HLSRelay struct {
+	low             bool
 	ctx             context.Context
 	client          *http.Client
 	root            *url.URL
@@ -33,6 +34,7 @@ type HLSRelay struct {
 }
 
 type hlsObject struct {
+	low     bool
 	url     *url.URL
 	used    time.Time
 	mu      sync.Mutex
@@ -115,10 +117,14 @@ func (h *HLSRelay) refsRoot() *hlsObject {
 
 var mediaURI = regexp.MustCompile(`URI="([^"]+)"`)
 
-func (h *HLSRelay) rewrite(base *url.URL, data []byte) ([]byte, error) {
+func (h *HLSRelay) rewritePlaylist(base *url.URL, data []byte, low bool) ([]byte, error) {
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	if strings.TrimSpace(lines[0]) != "#EXTM3U" {
 		return nil, fmt.Errorf("invalid HLS header")
+	}
+	var source, audio string
+	if h.low && !low {
+		source, audio = lowVariant(lines)
 	}
 	refs := make(map[string]*url.URL)
 	for i, line := range lines {
@@ -147,6 +153,15 @@ func (h *HLSRelay) rewrite(base *url.URL, data []byte) ([]byte, error) {
 		}
 		sum := sha256.Sum256([]byte(u.String()))
 		id := fmt.Sprintf("%x%s", sum[:16], ext)
+		if source != "" && raw == source && ext == ".m3u8" {
+			refs["low-"+id] = u
+			local := (&url.URL{Path: h.mount + "/relay-hls/low-" + id}).EscapedPath()
+			lines = append(lines, `#EXT-X-STREAM-INF:RESOLUTION=640x360,CODECS="avc1.4d401f,mp4a.40.2",BANDWIDTH=600000,`+audio, local)
+			source = ""
+		}
+		if low && ext == ".ts" {
+			id = "low-" + id
+		}
 		refs[id] = u
 		if len(refs) > 256 {
 			return nil, fmt.Errorf("too many HLS references")
@@ -166,7 +181,7 @@ func (h *HLSRelay) rewrite(base *url.URL, data []byte) ([]byte, error) {
 	now := time.Now()
 	for id, u := range refs {
 		if h.refs[id] == nil {
-			h.refs[id] = &hlsObject{url: u}
+			h.refs[id] = &hlsObject{url: u, low: strings.HasPrefix(id, "low-")}
 		}
 		h.refs[id].used = now
 	}
@@ -224,13 +239,18 @@ func (h *HLSRelay) load(obj *hlsObject, playlist bool) ([]byte, error) {
 	}
 	ttl := 30 * time.Second
 	if playlist {
-		data, err = h.rewrite(resp.Request.URL, data)
+		data, err = h.rewritePlaylist(resp.Request.URL, data, obj.low)
 		if err != nil {
 			return nil, err
 		}
 		ttl = time.Second
 	} else if data[0] != 0x47 {
 		return nil, fmt.Errorf("invalid transport stream")
+	} else if obj.low {
+		data, err = encodeLow(ctx, data)
+		if err != nil {
+			return nil, err
+		}
 	}
 	h.mu.Lock()
 	if obj.data != nil {
