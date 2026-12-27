@@ -1,18 +1,81 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Badge } from '@/ui/display'
 import { Legend, Tally } from '@/ui/console'
-import { Icon } from '@/ui/icons'
+import { Icon, Logo } from '@/ui/icons'
 import { CopyButton } from '@/ui/kit'
 import { codec } from '@/lib/format'
 import { cn } from '@/lib/cn'
 import { PlayButton, useMiniPlayer } from './Player'
-import { playerPath, streamUrl, type Station } from './stations'
+import { pageMeta, playerPath, streamUrl, type Station } from './stations'
 
-function Poster({ s, className }: { s: Station; className?: string }) {
-  const [ok, setOk] = useState(true)
-  if (!s.hasVideo || !s.live || !ok) return null
-  // The server keeps the last viewer-captured frame; a 404 just hides the image.
-  return <img src={`${s.mount}/poster.jpg`} alt="" loading="lazy" onError={() => setOk(false)} className={cn('bg-black object-cover', className)} />
+/** Refresh only visible stills. No media elements or HLS connections on the guide. */
+export function Poster({ mount }: { mount: string }) {
+  const img = useRef<HTMLImageElement>(null)
+  const [stamp, setStamp] = useState(0)
+  const [ready, setReady] = useState(false)
+  const [logoFailed, setLogoFailed] = useState(false)
+  const { logoUrl } = pageMeta()
+
+  useEffect(() => {
+    const refresh = () => {
+      if (document.hidden || !img.current) return
+      const { top, bottom } = img.current.getBoundingClientRect()
+      if (bottom > 0 && top < window.innerHeight) setStamp(Math.floor(Date.now() / 45000))
+    }
+    const timer = window.setInterval(refresh, 45000)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+    }
+  }, [])
+
+  return (
+    <div className="relative grid aspect-video w-full place-items-center overflow-hidden bg-bg">
+      {!ready && (logoUrl && !logoFailed
+        ? <img src={logoUrl} alt="" width={64} height={64} onError={() => setLogoFailed(true)} className="rounded-md" />
+        : <Logo size={56} />)}
+      <img ref={img} src={`${mount}/poster.jpg${stamp ? `?v=${stamp}` : ''}`} alt="" loading="lazy" decoding="async"
+        onLoad={() => setReady(true)} onError={() => setReady(false)}
+        className={cn('absolute inset-0 size-full object-contain', !ready && 'opacity-0')} />
+    </div>
+  )
+}
+
+/** Live video uses a linked still and a separate, always visible Watch action. */
+export function VideoCard({ s, favorite, details }: { s: Station; favorite?: ReactNode; details?: boolean }) {
+  const name = s.name || s.mount
+  return (
+    <li className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-line bg-surface transition-colors hover:border-line-strong focus-within:border-accent">
+      <a href={playerPath(s.mount)} className="group relative block focus-visible:-outline-offset-2">
+        <Poster mount={s.mount} />
+        <span className="absolute left-2 top-2 inline-flex items-center gap-2 rounded bg-bg/95 px-2 py-1">
+          <Tally on label="Live" />
+          <span className="inline-flex items-center gap-1 text-xs text-ink">
+            <Icon name="eye" size={14} /><span className="num font-mono">{s.viewers}</span><span className="sr-only">watching</span>
+          </span>
+        </span>
+        <div className="border-t border-line px-3 pt-3 [overflow-wrap:anywhere]">
+          <h3 className="text-[16px] font-semibold leading-snug text-ink group-hover:underline">{name}</h3>
+          {s.song && <p className="mt-1 text-sm text-muted">{s.song}</p>}
+        </div>
+      </a>
+      {details && (
+        <div className="space-y-2 px-3 pt-2 [overflow-wrap:anywhere]">
+          {name !== s.mount && <p className="font-mono text-[11px] text-muted">{s.mount}</p>}
+          <Meta s={s} />
+          {s.description && <p className="text-xs text-muted">{s.description}</p>}
+        </div>
+      )}
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 p-3">
+        <PlayButton station={s} />
+        <div className="flex items-center [&_button]:size-9">
+          <CopyButton text={streamUrl(s.mount) + (s.format.includes('mpegurl') ? '/playlist.m3u8' : '')} label={`Copy stream URL for ${name}`} />
+          {favorite}
+        </div>
+      </div>
+    </li>
+  )
 }
 
 function Meta({ s }: { s: Station }) {
@@ -71,7 +134,6 @@ export function StationRow({ s, favorite }: { s: Station; favorite: ReactNode })
   return (
     <li className={cn('flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 max-sm:flex-wrap', active && 'bg-accent/[0.06]')}>
       <PlayButton station={s} size="lg" />
-      <Poster s={s} className="hidden aspect-video w-24 shrink-0 rounded sm:block" />
       <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-3.5rem)]">
         <Lines s={s} big />
         <div className="mt-2 md:hidden"><Meta s={s} /></div>
@@ -88,10 +150,10 @@ export function StationRow({ s, favorite }: { s: Station; favorite: ReactNode })
 /** Card: the Explore grid. */
 export function StationCard({ s }: { s: Station }) {
   const p = useMiniPlayer()
+  if (s.live && s.hasVideo) return <VideoCard s={s} details />
   const active = p.mount === s.mount
   return (
     <li className={cn('flex min-w-0 flex-col overflow-hidden rounded-lg border bg-surface transition-colors', active ? 'border-accent' : 'border-line hover:border-line-strong')}>
-      <Poster s={s} className="aspect-video w-full border-b border-line" />
       <div className="flex min-w-0 flex-1 flex-col p-4">
         <Lines s={s} big />
         <div className="mt-3"><Meta s={s} /></div>

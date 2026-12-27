@@ -23,28 +23,28 @@ function UrlRow({ label, value }: { label: string; value: string }) {
   )
 }
 
-export function ShareDialog({ open, onOpenChange, mount, name }: { open: boolean; onOpenChange: (o: boolean) => void; mount: string; name: string }) {
+export function ShareDialog({ open, onOpenChange, mount, name, video, hls }: { video: boolean; hls: boolean; open: boolean; onOpenChange: (o: boolean) => void; mount: string; name: string }) {
   const [size, setSize] = useState<SizeKey>('400x200')
   const path = mountPath(mount)
   const origin = window.location.origin
-  const embedUrl = `${origin}/embed${path}`
-  const s = SIZES[size]
-  const snippet = `<iframe src="${embedUrl}" width="${s.w}" height="${s.h}" style="border:0;border-radius:8px" allow="autoplay" title="${name.replace(/"/g, '&quot;')}"></iframe>`
+  const embedUrl = new URL(`/embed${path}`, origin).href
+  const s = video ? { w: '100%', h: '360' } : SIZES[size]
+  const snippet = `<iframe src="${embedUrl}" width="${s.w}" height="${s.h}" style="border:0;border-radius:8px${video ? ';aspect-ratio:16/9;height:auto' : ''}" allow="autoplay; fullscreen; picture-in-picture" title="${name.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;')}"></iframe>`
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="Share this stream" description="Link to this page, embed a compact player, or open the raw stream in another app." width="max-w-xl">
       <div className="space-y-4">
         <UrlRow label="Player page" value={`${origin}/player${path}`} />
-        <UrlRow label="Direct stream URL" value={`${origin}${path}`} />
+        {video ? hls && <UrlRow label="HLS playlist" value={`${origin}${path}/playlist.m3u8`} /> : <UrlRow label="Direct stream URL" value={`${origin}${path}`} />}
         <div className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Legend>Embed code</Legend>
-            <Segmented label="Embed size" value={size} onChange={setSize} options={(Object.keys(SIZES) as SizeKey[]).map((k) => ({ value: k, label: SIZES[k].label }))} />
+            {!video && <Segmented label="Embed size" value={size} onChange={setSize} options={(Object.keys(SIZES) as SizeKey[]).map((k) => ({ value: k, label: SIZES[k].label }))} />}
           </div>
           <CodeBlock label="HTML">{snippet}</CodeBlock>
           <div className="overflow-hidden rounded-md border border-line bg-bg p-3">
             <Legend>Preview</Legend>
-            <iframe key={size} src={embedUrl} title="Embed preview" width={s.w === '100%' ? '100%' : s.w} height={s.h} className="mt-2 block max-w-full rounded-lg border-0" />
+            <iframe key={size} src={embedUrl} title="Embed preview" width={s.w === '100%' ? '100%' : s.w} height={s.h} allowFullScreen className={`mt-2 block max-w-full rounded-lg border-0 ${video ? "aspect-video h-auto" : ""}`} />
           </div>
         </div>
       </div>

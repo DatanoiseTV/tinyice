@@ -1,15 +1,15 @@
 import { useMemo, useState } from 'react'
-import { Panel, Legend, Readout, Tally } from '@/ui/console'
+import { Panel, Legend, Readout } from '@/ui/console'
 import { Button, Segmented } from '@/ui/controls'
 import { EmptyState } from '@/ui/display'
 import { Icon, registerIcons } from '@/ui/icons'
-import { CopyButton, SearchInput } from '@/ui/kit'
+import { SearchInput } from '@/ui/kit'
 import { compact } from '@/lib/format'
 import { toast } from '@/lib/toast'
 import { Brand, PublicShell } from '../shared/Chrome'
-import { MiniPlayer, PlayButton, PlayerProvider, useMiniPlayer } from '../shared/Player'
-import { StationRow } from '../shared/StationCard'
-import { pageMeta, playerPath, streamUrl, useStations, type Station } from '../shared/stations'
+import { MiniPlayer, PlayerProvider, useMiniPlayer } from '../shared/Player'
+import { StationRow, VideoCard } from '../shared/StationCard'
+import { pageMeta, useStations, type Station } from '../shared/stations'
 import { MARKDOWN_CLASS, renderSafeMarkdown } from '../shared/markdown'
 
 registerIcons({
@@ -111,24 +111,8 @@ function Board() {
         )}
         {video.length > 0 && (
           <Panel legend="Live video" lamp="live" actions={<Legend>{video.length} on air</Legend>} flush>
-            <ul className="grid gap-px overflow-hidden rounded-b-lg bg-line md:grid-cols-2">
-              {video.map((s) => (
-                <li key={s.mount} className="flex min-w-0 items-center gap-2 max-[370px]:flex-wrap max-[370px]:justify-between bg-surface px-3 py-3 hover:bg-raised sm:px-4 md:last:odd:col-span-2">
-                  <div className="min-w-0 flex-1 max-[370px]:basis-full [overflow-wrap:anywhere]">
-                    <a className="text-[16px] font-semibold text-ink hover:underline" href={playerPath(s.mount)}>{s.name || s.mount}</a>
-                    {s.song && <p className="mt-0.5 text-sm text-muted">{s.song}</p>}
-                    <div className="mt-1 flex items-center gap-2 text-xs text-muted">
-                      <Tally on label="Live" />
-                      <span className="inline-flex items-center gap-1"><Icon name="eye" size={14} /><span className="num font-mono">{s.viewers}</span><span className="sr-only">watching</span></span>
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center [&_button]:size-9">
-                    <CopyButton text={streamUrl(s.mount) + (s.format.includes('mpegurl') ? '/playlist.m3u8' : '')} label={`Copy stream URL for ${s.name || s.mount}`} />
-                    {favorite(s)}
-                  </div>
-                  <PlayButton station={s} />
-                </li>
-              ))}
+            <ul className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-3">
+              {video.map((s) => <VideoCard key={s.mount} s={s} favorite={favorite(s)} />)}
             </ul>
           </Panel>
         )}

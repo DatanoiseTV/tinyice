@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Live video thumbnails on the guide, Explore and room switcher, with a
+  shared video player for embeds, quality controls and alternate audio.
+- SRT encoder instructions in Go Live when the listener is enabled.
+
 - Optional on-demand 360p video for adaptive HLS playback on slow links.
 
 - HLS video relays preserve upstream variants and alternate audio. The optional
@@ -18,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   favorites, viewer counts and direct player links.
 
 ### Fixed
+
+- Preserve H.264 decode timing and AAC frame boundaries on MPEG-TS ingest.
+  Start HLS video on a keyframe and count relay viewers on segment requests.
 
 - Starting playback while the video transport loads now waits for it. Desktop
   Chromium uses hls.js with a four-segment live buffer. Idle HLS relays stay

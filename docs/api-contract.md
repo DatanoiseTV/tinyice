@@ -15,3 +15,15 @@ Setting `hls_360p` on a relay adds an on-demand 640×360 H.264 rendition
 to compatible master playlists. It shares the upstream audio group and uses
 the same local resource routes. The lowest eligible 16:9 AVC rendition above
 360p supplies video. FFmpeg with libx264 is required on the TinyIce host.
+
+## Video previews and embeds
+
+GET and HEAD on `/{mount}/poster.jpg` return a cached JPEG from a recent
+HLS video segment or H.264 keyframe. The server samples only on demand.
+Missing frames return 404. Disabled mounts return 403. Looking at a
+thumbnail does not count as watching a stream. The player and embed
+bootstrap share the same video and transport flags.
+
+The admin bootstrap includes an optional string `srtPort` while the SRT
+listener is running. It exposes the configured UDP port only. Source
+credentials are never included in the encoder instructions.

@@ -285,7 +285,10 @@ func (h *HLSOutput) runFramedSession(ctx context.Context, audio, video *Track) {
 	// the codec changes makes the player resync cleanly.
 	currentAudioStreamType := func() byte {
 		t := audioStreamTypeMP3
-		if ct := strings.ToLower(audio.Stream.ContentType); strings.Contains(ct, "aac") {
+		audio.Stream.mu.RLock()
+		ct := strings.ToLower(audio.Stream.ContentType)
+		audio.Stream.mu.RUnlock()
+		if strings.Contains(ct, "aac") {
 			t = audioStreamTypeAAC
 		}
 		return t
@@ -379,11 +382,10 @@ func (h *HLSOutput) runFramedSession(ctx context.Context, audio, video *Track) {
 			if !ok {
 				return
 			}
-			if ptsBase < 0 {
-				ptsBase = f.DTS
-				if f.PTS < ptsBase {
-					ptsBase = f.PTS
-				}
+			// A subscriber can join mid-GOP. Start the session on the
+			// first independent picture and discard preceding audio.
+			if ptsBase < 0 || f.PTS < ptsBase {
+				continue
 			}
 			audioBatch = append(audioBatch, pesUnit{pts: f.PTS - ptsBase, dts: f.DTS - ptsBase, data: f.Data})
 		case f, ok := <-videoFrames:
@@ -391,6 +393,10 @@ func (h *HLSOutput) runFramedSession(ctx context.Context, audio, video *Track) {
 				return
 			}
 			if ptsBase < 0 {
+				if !f.Keyframe {
+					continue
+				}
+				segStart = time.Now()
 				ptsBase = f.DTS
 				if f.PTS < ptsBase {
 					ptsBase = f.PTS

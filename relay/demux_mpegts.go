@@ -2,13 +2,16 @@ package relay
 
 // TSDemuxer extracts elementary stream data from MPEG-TS packets.
 type TSDemuxer struct {
-	audioPID    uint16
-	videoPID    uint16
-	onAudioData func(data []byte, pts int64)
-	onVideoData func(data []byte, pts int64, isKeyframe bool)
-	patParsed   bool
-	pmtParsed   bool
-	pmtPID      uint16
+	audioPID     uint16
+	videoPID     uint16
+	onAudioData  func(data []byte, pts int64)
+	onVideoFrame func(Frame)
+	partial      []byte
+	audio, video pesAssembler
+	audioType    byte
+	patParsed    bool
+	pmtParsed    bool
+	pmtPID       uint16
 }
 
 // NewTSDemuxer creates a new MPEG-TS demuxer.
@@ -23,30 +26,91 @@ func (d *TSDemuxer) OnAudio(fn func(data []byte, pts int64)) {
 
 // OnVideo registers a callback for extracted video data.
 func (d *TSDemuxer) OnVideo(fn func(data []byte, pts int64, isKeyframe bool)) {
-	d.onVideoData = fn
+	if fn == nil {
+		d.onVideoFrame = nil
+		return
+	}
+	d.onVideoFrame = func(f Frame) { fn(f.Data, f.PTS, f.Keyframe) }
 }
 
-// Feed processes raw MPEG-TS data. The previous implementation jumped
-// 188 bytes at a time looking for the sync byte at fixed offsets — if
-// the input was even 1 byte misaligned (which can happen with SRT
-// payload boundaries that don't fall on TS boundaries) the demuxer
-// silently dropped every packet because the sync byte never landed at
-// the expected position.
-//
-// Re-sync by advancing one byte at a time until we see 0x47, then
-// process 188-byte packets from there. Once aligned, every following
-// packet is at +188 so we stay in lock-step until we hit a missing
-// sync byte (typical sign of dropped UDP packets), at which point we
-// resync the same way.
+// Feed retains the last incomplete packet across arbitrary SRT read boundaries.
 func (d *TSDemuxer) Feed(data []byte) {
-	for i := 0; i+tsPacketSize <= len(data); {
-		if data[i] != tsSyncByte {
-			i++
+	if len(d.partial) > 0 {
+		data = append(d.partial, data...)
+		d.partial = nil
+	}
+	for len(data) >= tsPacketSize {
+		if data[0] != tsSyncByte {
+			data = data[1:]
 			continue
 		}
-		d.processPacket(data[i : i+tsPacketSize])
-		i += tsPacketSize
+		d.processPacket(data[:tsPacketSize])
+		data = data[tsPacketSize:]
 	}
+	d.partial = append(d.partial, data...)
+}
+
+// A PES spans many transport packets. H.264 frequently uses a zero PES
+// length, so only the next payload start tells us when the frame ends.
+type pesAssembler struct {
+	data []byte
+	cc   byte
+}
+
+func (p *pesAssembler) feed(payload []byte, start bool, cc byte, emit func(Frame)) {
+	if start {
+		if len(p.data) >= 6 && p.data[4] == 0 && p.data[5] == 0 && cc == (p.cc+1)&15 {
+			p.emit(emit)
+		}
+		p.data = nil
+	} else if p.data == nil || cc != (p.cc+1)&15 {
+		// Never splice a damaged frame onto the next one.
+		p.data = nil
+		return
+	}
+	p.cc = cc
+	// Bound a sender that never sends another payload start.
+	if len(p.data)+len(payload) > 8<<20 {
+		p.data = nil
+		return
+	}
+	p.data = append(p.data, payload...)
+	if len(p.data) < 6 {
+		return
+	}
+	size := int(p.data[4])<<8 | int(p.data[5])
+	if size != 0 && len(p.data) >= size+6 {
+		p.data = p.data[:size+6]
+		p.emit(emit)
+		p.data = nil
+	}
+}
+
+func (p *pesAssembler) emit(emit func(Frame)) {
+	b := p.data
+	if len(b) < 9 || b[0] != 0 || b[1] != 0 || b[2] != 1 {
+		return
+	}
+	end := 9 + int(b[8])
+	if end >= len(b) {
+		return
+	}
+	f := Frame{Data: b[end:]}
+	if b[7]&0x80 != 0 {
+		if end < 14 {
+			return
+		}
+		f.PTS = decodePTS(b[9:14])
+		f.DTS = f.PTS
+		if b[7]&0x40 != 0 {
+			if end < 19 {
+				return
+			}
+			f.DTS = decodePTS(b[14:19])
+		}
+	}
+	// The assembler releases this allocation. Subscribers own immutable data.
+	emit(f)
 }
 
 func (d *TSDemuxer) processPacket(pkt []byte) {
@@ -75,49 +139,17 @@ func (d *TSDemuxer) processPacket(pkt []byte) {
 		d.parsePAT(payload, payloadStart)
 	case pid == d.pmtPID: // PMT
 		d.parsePMT(payload, payloadStart)
-	case pid == d.audioPID && d.audioPID != 0: // Audio
+	case pid == d.audioPID && d.audioPID != 0:
 		if d.onAudioData != nil {
-			// Extract PES payload
-			audioData := payload
-			var pts int64
-			if payloadStart && len(payload) > 13 {
-				// PES header: start code(3) + stream_id(1) + length(2) + flags(2) + header_len(1)
-				if payload[0] == 0x00 && payload[1] == 0x00 && payload[2] == 0x01 {
-					headerDataLen := int(payload[8])
-					// Check if PTS is present
-					if payload[7]&0x80 != 0 && headerDataLen >= 5 {
-						pts = decodePTS(payload[9:14])
-					}
-					pesHeaderEnd := 9 + headerDataLen
-					if pesHeaderEnd < len(payload) {
-						audioData = payload[pesHeaderEnd:]
-					}
-				}
-			}
-			if len(audioData) > 0 {
-				d.onAudioData(audioData, pts)
-			}
+			d.audio.feed(payload, payloadStart, pkt[3]&15, func(f Frame) { d.onAudioData(f.Data, f.PTS) })
 		}
-	case pid == d.videoPID && d.videoPID != 0: // Video
-		if d.onVideoData != nil {
-			videoData := payload
-			var pts int64
-			if payloadStart && len(payload) > 13 {
-				if payload[0] == 0x00 && payload[1] == 0x00 && payload[2] == 0x01 {
-					headerDataLen := int(payload[8])
-					if payload[7]&0x80 != 0 && headerDataLen >= 5 {
-						pts = decodePTS(payload[9:14])
-					}
-					pesHeaderEnd := 9 + headerDataLen
-					if pesHeaderEnd < len(payload) {
-						videoData = payload[pesHeaderEnd:]
-					}
-				}
-			}
-			if len(videoData) > 0 {
-				isKeyframe := ContainsKeyframe(videoData)
-				d.onVideoData(videoData, pts, isKeyframe)
-			}
+	case pid == d.videoPID && d.videoPID != 0:
+		if d.onVideoFrame != nil {
+			d.video.feed(payload, payloadStart, pkt[3]&15, func(f Frame) {
+				f.Kind = FrameVideo
+				f.Keyframe = ContainsKeyframe(f.Data)
+				d.onVideoFrame(f)
+			})
 		}
 	}
 }
@@ -177,13 +209,14 @@ func (d *TSDemuxer) parsePMT(payload []byte, payloadStart bool) {
 		esPID := (uint16(payload[offset+1]&0x1F) << 8) | uint16(payload[offset+2])
 		esInfoLen := int(payload[offset+3]&0x0F)<<8 | int(payload[offset+4])
 
-		// Audio stream types: 0x03 = MP3, 0x04 = MP3, 0x0F = AAC, 0x11 = AAC-LATM
-		if streamType == 0x03 || streamType == 0x04 || streamType == 0x0F || streamType == 0x11 {
+		// Audio stream types: 0x03 = MP3, 0x04 = MP3, 0x0F = ADTS AAC
+		if streamType == 0x03 || streamType == 0x04 || streamType == 0x0F {
 			d.audioPID = esPID
+			d.audioType = streamType
 		}
 
-		// Video stream types: 0x1B = H.264, 0x24 = H.265
-		if streamType == 0x1B || streamType == 0x24 {
+		// Video stream types: 0x1B = H.264
+		if streamType == 0x1B {
 			d.videoPID = esPID
 		}
 

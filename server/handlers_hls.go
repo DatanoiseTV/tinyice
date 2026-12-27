@@ -250,13 +250,8 @@ func (s *Server) handleHLSMaster(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte(b.String()))
 }
 
-// handlePoster serves and accepts per-mount poster JPEGs. The upload path
-// is intentionally simple: any authenticated-or-anonymous listener can
-// POST a JPEG sampled client-side from the video element, and the most
-// recent upload is cached in memory per mount. The GET path returns the
-// cached JPEG or 404 — the landing / explore UIs fall back to a brand
-// placeholder on miss.
-//
+// Prefer frames from the live source. Older publishers can supply a
+// fallback JPEG on servers without a decoder.
 // Path: /{mount}/poster.jpg
 func (s *Server) handlePoster(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
@@ -266,11 +261,25 @@ func (s *Server) handlePoster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.Config.DisabledMounts[mount] || s.isBanned(s.clientIP(r)) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		s.posterMu.RLock()
-		data := s.posters[mount]
-		s.posterMu.RUnlock()
+		var data []byte
+		if h := s.RelayM.HLS(mount); h != nil {
+			if st, ok := s.Relay.GetStream(mount); ok && st.GetSourceIP() != "" {
+				data = st.Preview(r.Context(), h)
+			}
+		} else if vs, ok := s.Relay.GetStream(mount + "/video"); ok {
+			data = vs.Preview(r.Context(), nil)
+			if len(data) == 0 {
+				s.posterMu.RLock()
+				data = s.posters[mount]
+				s.posterMu.RUnlock()
+			}
+		}
 		if len(data) == 0 {
 			http.NotFound(w, r)
 			return
@@ -438,7 +447,7 @@ func (s *Server) serveRelayHLS(w http.ResponseWriter, r *http.Request, mount str
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return true
 	}
-	if strings.HasSuffix(r.URL.Path, ".m3u8") && r.Method == http.MethodGet {
+	if strings.HasSuffix(r.URL.Path, ".ts") && r.Method == http.MethodGet {
 		if st, ok := s.Relay.GetStream(mount); ok {
 			st.RecordViewer(s.clientIP(r), time.Now())
 		}

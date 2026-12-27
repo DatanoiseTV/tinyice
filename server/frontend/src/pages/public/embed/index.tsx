@@ -8,12 +8,12 @@ import { useNowPlaying } from '../player/nowPlaying'
 import { usePlayback } from '../player/usePlayback'
 import { audienceLabel, mountPath, parseSong } from '../player/source'
 import { getGraph } from '../player/audioGraph'
+import { VideoStage } from '../player/VideoStage'
 import { Spectrum } from '../player/Spectrum'
 
 /*
  * Compact iframe player. Everything heavy stays out of this bundle: usePlayback
- * only imports hls.js / WHEP code for video mounts (dynamic), and the embed
- * is always audio. No third-party requests are made from here (the full
+ * only imports hls.js / WHEP code for video mounts (dynamic), and leaves audio embeds lightweight. No third-party requests are made from here (the full
  * player does the cover lookup; an embed on someone else's site should not).
  *
  * Layout is chosen from the frame's measured size, because the same page is
@@ -48,7 +48,7 @@ function Bars({ on }: { on: boolean }) {
 export function Embed() {
   const data = page<Partial<PlayerData>>()
   const mount = data.mount ?? ''
-  const playback = usePlayback({ mount, hasVideo: false, hasHLS: true, initialMode: 'http' })
+  const playback = usePlayback({ mount, hasVideo: !!data.hasVideo, hasHLS: data.hasHLS !== false, initialMode: 'http' })
   const { song, name, audience, sourceLive } = useNowPlaying(data)
   const { phase, error, toggle, retry, volume, setVolume, muted } = playback
   const rootRef = useRef<HTMLDivElement>(null)
@@ -95,6 +95,8 @@ export function Embed() {
   const audioEl = <audio ref={playback.bind as (el: HTMLAudioElement | null) => void} crossOrigin="anonymous" preload="none" />
 
   if (!mount) return <div className="flex h-dvh items-center justify-center text-xs text-faint">No stream.</div>
+
+  if (data.hasVideo) return <VideoStage embedded playback={playback} mount={mountPath(mount)} name={name || mount} />
 
   return (
     <div ref={rootRef} className="relative flex h-dvh w-full min-w-0 flex-col overflow-hidden bg-surface text-ink">

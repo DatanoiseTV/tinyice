@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import './icons'
+import { VideoStage } from './VideoStage'
+import { VideoOptions } from './VideoOptions'
+import { Poster } from '../shared/StationCard'
+import { playerPath } from '../shared/stations'
 import { page } from '@/lib/api'
 import { currentTheme, setTheme } from '@/lib/theme'
 import { cn } from '@/lib/cn'
@@ -50,22 +54,6 @@ function initialMode(): Mode {
   return q.get('webrtc') === '1' || q.get('mode') === 'webrtc' ? 'webrtc' : 'http'
 }
 
-function useFullscreen(target: React.RefObject<HTMLElement | null>, media: React.RefObject<HTMLMediaElement | null>) {
-  const [on, setOn] = useState(false)
-  useEffect(() => {
-    const h = () => setOn(!!document.fullscreenElement)
-    document.addEventListener('fullscreenchange', h)
-    return () => document.removeEventListener('fullscreenchange', h)
-  }, [])
-  const toggle = useCallback(() => {
-    if (document.fullscreenElement) { void document.exitFullscreen(); return }
-    const t = target.current
-    if (t?.requestFullscreen) void t.requestFullscreen().catch(() => {})
-    else (media.current as unknown as { webkitEnterFullscreen?: () => void })?.webkitEnterFullscreen?.() // iOS Safari: video element only
-  }, [media, target])
-  return { on, toggle }
-}
-
 export function Player() {
   const data = page<Partial<PlayerData>>()
   const mount = data.mount ?? ''
@@ -74,13 +62,13 @@ export function Player() {
   const playback = usePlayback({ mount, hasVideo, hasHLS: hasHLS !== false, initialMode: data.hasWebRTC === false ? 'http' : initialMode() })
   const { phase, error, mode, setMode, volume, setVolume, muted, toggleMute, elapsed, toggle, retry, elRef } = playback
 
-  const { song, name, audience, sourceLive, source } = useNowPlaying(data)
+  const { rooms, song, name, audience, sourceLive, source } = useNowPlaying(data, true)
   const [showStats, setShowStats] = useState(false)
   const [share, setShare] = useState(false)
   const [theme, setThemeState] = useState(currentTheme())
 
   const { artist: songArtist, track } = useMemo(() => parseSong(song), [song])
-  const art = useAlbumArt(songArtist, track)
+  const art = useAlbumArt(songArtist, track, !hasVideo)
   const [artOk, setArtOk] = useState(true)
   const [artLoaded, setArtLoaded] = useState(false)
   useEffect(() => { setArtOk(true); setArtLoaded(false) }, [art])
@@ -108,9 +96,6 @@ export function Player() {
     return () => { for (const a of ['play', 'pause', 'stop'] as const) ms.setActionHandler(a, null) }
   }, [phase, playback])
 
-  const stageRef = useRef<HTMLDivElement>(null)
-  const fs = useFullscreen(stageRef, elRef)
-
   // Keyboard: space/k play-pause, m mute, up/down volume, f fullscreen, s share, i stats.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -123,14 +108,13 @@ export function Player() {
         case 'm': toggleMute(); break
         case 'ArrowUp': if (onControl && t?.closest('[role=slider]')) return; e.preventDefault(); setVolume(volume + 5); break
         case 'ArrowDown': if (onControl && t?.closest('[role=slider]')) return; e.preventDefault(); setVolume(volume - 5); break
-        case 'f': if (hasVideo) fs.toggle(); break
         case 's': setShare(true); break
         case 'i': setShowStats((v) => !v); break
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [fs, hasVideo, setVolume, toggle, toggleMute, volume])
+  }, [hasVideo, setVolume, toggle, toggleMute, volume])
 
   if (!mount) {
     return <div className="flex min-h-dvh items-center justify-center p-6 text-muted">No stream selected.</div>
@@ -177,11 +161,11 @@ export function Player() {
   const header = (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4 sm:px-5">
       <a href="/" className="flex items-center gap-2.5 rounded-md" aria-label="Home">
-        <Logo size={22} />
+        {data.branding?.logoUrl ? <img src={data.branding.logoUrl} alt="" className="size-7 rounded" /> : <Logo size={22} />}
         <span className="hidden text-[13px] font-semibold text-ink sm:inline">{data.pageTitle || 'TinyIce'}</span>
       </a>
       <div className="ml-auto flex items-center gap-1.5">
-        <Button size="sm" onClick={() => setShare(true)}><Icon name="player-share" size={14} /><span className="max-sm:hidden">Share</span></Button>
+        <Button aria-label="Share" size="sm" onClick={() => setShare(true)}><Icon name="player-share" size={14} /><span className="max-sm:hidden">Share</span></Button>
         <TransportButton icon="player-sliders" label="Stream stats" onClick={() => setShowStats((v) => !v)} active={showStats} size="sm" />
         <TransportButton icon={theme === 'dark' ? 'sun' : 'moon'} label={theme === 'dark' ? 'Light theme' : 'Dark theme'} size="sm"
           onClick={() => { const t = theme === 'dark' ? 'light' : 'dark'; setTheme(t); setThemeState(t) }} />
@@ -191,7 +175,7 @@ export function Player() {
 
   const footer = (
     <footer className="mt-auto flex flex-wrap items-center gap-x-5 gap-y-1.5 border-t border-line px-4 py-3 text-xs text-faint sm:px-5">
-      <span className="font-mono">{mountPath(mount)}</span>
+      <span className="font-mono [overflow-wrap:anywhere]">{mountPath(mount)}</span>
       <span className="hidden items-center gap-3 md:flex">
         <span className="inline-flex items-center gap-1.5"><Kbd>Space</Kbd>play</span>
         <span className="inline-flex items-center gap-1.5"><Kbd>M</Kbd>mute</span>
@@ -212,54 +196,57 @@ export function Player() {
     </div>
   )
 
-  const shareDialog = <ShareDialog open={share} onOpenChange={setShare} mount={mount} name={name || mount} />
-  const statsPanel = showStats && <StatsPanel source={source} playback={playback.stats} transport={playback.transport} isVideo={hasVideo} />
+  const shareDialog = <ShareDialog open={share} onOpenChange={setShare} mount={mount} name={name || mount} video={hasVideo} hls={hasHLS !== false} />
+  const statsPanel = showStats && <StatsPanel source={hasVideo && playback.videoHeight ? { ...source, videoWidth: (elRef.current as HTMLVideoElement)?.videoWidth, videoHeight: playback.videoHeight } : source} playback={playback.stats} transport={playback.transport} isVideo={hasVideo} />
 
   /* ---------------------------- video layout ---------------------------- */
   if (hasVideo) {
     return (
       <div className="flex min-h-dvh flex-col bg-bg">
         {header}
-        <main className="mx-auto flex w-full max-w-[1280px] flex-1 flex-col gap-4 p-4 sm:p-5">
-          <div ref={stageRef} className="group relative aspect-video w-full overflow-hidden rounded-lg border border-line bg-black">
-            <video
-              ref={playback.bind as (el: HTMLVideoElement | null) => void}
-              crossOrigin="anonymous" preload="metadata" playsInline aria-label={`${name || mount} video`}
-              className="absolute inset-0 size-full bg-black object-contain"
-              onClick={toggle}
-            />
-            {phase !== 'playing' && phase !== 'buffering' && !error && (
-              <button onClick={toggle} aria-label="Play" className="absolute inset-0 flex items-center justify-center bg-black/30 transition-colors hover:bg-black/20">
-                <span className="flex size-[72px] items-center justify-center rounded-full bg-accent text-accent-fg"><Icon name="play" size={30} /></span>
-              </button>
-            )}
-            {(phase === 'buffering' || phase === 'connecting' || phase === 'reconnecting') && (
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center" aria-hidden>
-                <Icon name="refresh" size={36} className="animate-spin text-white/80" />
+        <main className={cn('mx-auto grid w-full flex-1 content-start gap-5 p-3 sm:p-5 lg:gap-6', rooms.length > 1 ? 'max-w-[1480px] lg:grid-cols-[minmax(0,1fr)_300px]' : 'max-w-[1180px]')}>
+          <section className="min-w-0">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h1 className="min-w-0 text-[clamp(1.3rem,2.4vw,2rem)] font-semibold leading-tight tracking-tight [overflow-wrap:anywhere]">{name || mount}</h1>
+              <div className="flex items-center gap-4 text-xs text-muted">
+                <Status tone={status.tone} label={phase === 'paused' ? 'Paused' : status.label} />
+                <span className="inline-flex items-center gap-1"><Icon name="eye" size={15} />{audience} {audienceLabel(audience, true)}</span>
               </div>
-            )}
-            {error && <div className="absolute inset-x-3 bottom-3">{errorBanner}</div>}
-            <div className="pointer-events-none absolute left-3 top-3 rounded-md bg-black/55 px-2 py-1"><Status tone={status.tone} label={status.label} /></div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-surface p-3">
-            <TransportButton icon={active ? 'pause' : 'play'} label={active ? 'Pause' : 'Play'} onClick={toggle} primary size="lg" />
-            <div className="min-w-0">
-              <Legend>Session</Legend>
-              <div className="text-sm text-ink"><Timecode seconds={elapsed} /></div>
             </div>
-            <div className="ml-auto flex flex-wrap items-center gap-3">
+            <VideoStage playback={playback} mount={mountPath(mount)} name={name || mount} />
+            <div className="flex flex-wrap items-end gap-3 border-b border-line py-3">
               {modeToggle}
-              {volumeControl}
-              <TransportButton icon={fs.on ? 'player-collapse' : 'player-expand'} label={fs.on ? 'Exit fullscreen' : 'Fullscreen'} onClick={fs.toggle} size="sm" />
+              <VideoOptions playback={playback} />
+              <div className="ml-auto flex items-center gap-3 self-center font-mono text-xs text-muted">
+                <span>{playback.transport}</span>
+                {active && <Timecode seconds={elapsed} />}
+              </div>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            {titleBlock}
-            {meta}
-          </div>
-          {statsPanel}
+            {song && <p className="my-3 text-lg [overflow-wrap:anywhere]">{song}</p>}
+            {showStats && <div className="mt-4">{statsPanel}</div>}
+          </section>
+          {rooms.length > 1 && <aside aria-label="Live channels" className="min-w-0">
+            <div className="mb-2 flex items-center justify-between gap-2 border-b border-line pb-2 lg:h-10">
+              <Legend>Live channels</Legend>
+              <a className="text-xs font-medium text-accent hover:underline" href="/explore">Explore all</a>
+            </div>
+            <ul className="grid gap-1 sm:grid-cols-2 lg:max-h-[calc(100dvh-11rem)] lg:grid-cols-1 lg:overflow-y-auto">
+              {rooms.map(room => (
+                <li key={room.mount} className="min-w-0">
+                  <a href={playerPath(room.mount)} aria-current={room.mount === mount ? 'page' : undefined}
+                    className="flex items-center gap-3 rounded-md border-l-2 border-transparent p-2 hover:bg-raised aria-[current=page]:border-accent aria-[current=page]:bg-surface">
+                    <div className="w-24 shrink-0 overflow-hidden rounded"><Poster mount={room.mount} /></div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold [overflow-wrap:anywhere]">{room.name || room.mount}</div>
+                      <div className="mt-1 flex items-center gap-1.5 text-xs text-muted">
+                        {room.mount === mount ? <span className="text-accent">Selected</span> : <><Icon name="eye" size={13} />{room.viewers ?? 0} {audienceLabel(room.viewers ?? 0, true)}</>}
+                      </div>
+                    </div>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </aside>}
         </main>
         {footer}
         {shareDialog}

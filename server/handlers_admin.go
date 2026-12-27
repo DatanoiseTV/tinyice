@@ -80,6 +80,13 @@ func (s *Server) handleAdmin(w http.ResponseWriter, r *http.Request) {
 		"role":     user.Role,
 	}
 	pageData["mounts"] = allMounts
+	if s.SRT != nil && s.SRT.IsRunning() && s.Config.Ingest != nil {
+		port := s.Config.Ingest.SRTPort
+		if port == "" {
+			port = "9000"
+		}
+		pageData["srtPort"] = port
+	}
 	s.shell.Render(w, "admin", "Admin — "+s.Config.PageTitle, pageData)
 }
 

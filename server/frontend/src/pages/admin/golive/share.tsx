@@ -1,3 +1,5 @@
+import { page } from '@/lib/api'
+import type { AdminData } from '@/types'
 import { Icon } from '@/ui/icons'
 import { Legend, Panel } from '@/ui/console'
 import { CodeBlock, CopyButton } from '@/ui/kit'
@@ -38,6 +40,7 @@ export function ListenPanel({ mount, live }: { mount: string; live: boolean }) {
 
 /** Settings for a desktop encoder (BUTT, Mixxx, OBS, ffmpeg) that sends to the same mount over the Icecast source protocol. */
 export function ExternalAppPanel({ mount }: { mount: string }) {
+  const { srtPort } = page<AdminData>()
   const loc = window.location
   const tls = loc.protocol === 'https:'
   const port = loc.port || (tls ? '443' : '80')
@@ -68,6 +71,16 @@ export function ExternalAppPanel({ mount }: { mount: string }) {
           <p className="text-xs text-faint">Use one source at a time per mount: an encoder and this page cannot both send to the same mount.</p>
         </div>
       </details>
+      {srtPort && <details className="mt-3">
+        <summary className="cursor-pointer text-[13px] text-ink marker:text-faint">SRT video from OBS or ffmpeg</summary>
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-faint">Use caller mode over UDP on a trusted network or VPN. Send MPEG-TS with H.264 video and AAC audio.</p>
+          <UrlRow label="SRT server" url={`srt://${loc.hostname}:${srtPort}`} />
+          <UrlRow label="Stream ID prefix" url={`#!::r=${mount.replace(/^\//, '')},m=publish,key=`} />
+          <p className="text-xs text-faint">Append the mount’s source password after key= in your encoder. Keep the complete stream ID private.</p>
+          <UrlRow label="HLS playback" url={`${loc.origin}${mount}/playlist.m3u8`} />
+        </div>
+      </details>}
     </Panel>
   )
 }

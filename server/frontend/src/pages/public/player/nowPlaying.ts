@@ -11,7 +11,9 @@ import { real } from '@/lib/format'
  * the page is rendered with. The original UI listened for a `metadata` event
  * the server never emits, so the song froze at its page-load value.
  */
-export function useNowPlaying(data: Partial<PlayerData>) {
+export function useNowPlaying(data: Partial<PlayerData>, includeRooms = false) {
+  type Room = { mount: string; name: string; live: boolean; has_video?: boolean; viewers?: number }
+  const [rooms, setRooms] = useState<Room[]>([])
   const hasVideo = !!data.hasVideo
   const [song, setSong] = useState(real(data.title))
   const [name, setName] = useState(real(data.artist))
@@ -24,6 +26,10 @@ export function useNowPlaying(data: Partial<PlayerData>) {
 
   useEffect(() => {
     const sse = createSSE('/events')
+    const offRooms = includeRooms && hasVideo ? sse.on('message', data => {
+      const list: Room[] = Array.isArray(data) ? data : []
+      setRooms(list.filter(r => r.live && r.has_video).sort((a, b) => a.mount.localeCompare(b.mount)))
+    }) : undefined
     const off = sse.on('stream', (evt) => {
       if (evt.mount !== data.mount) return
       // Only overwrite with real values: between tracks the feed sends empty strings.
@@ -40,8 +46,8 @@ export function useNowPlaying(data: Partial<PlayerData>) {
         videoFPS: evt.video_fps || 0, videoGOP: evt.video_gop || 0, videoKbps: evt.video_kbps || 0,
       }))
     })
-    return () => { off(); sse.close() }
-  }, [data.mount, hasVideo])
+    return () => { offRooms?.(); off(); sse.close() }
+  }, [data.mount, hasVideo, includeRooms])
 
-  return { song, name, audience, sourceLive, source }
+  return { rooms, song, name, audience, sourceLive, source }
 }

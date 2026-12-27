@@ -12,7 +12,7 @@ import (
 	srt "github.com/datarhei/gosrt"
 )
 
-// SRTServer accepts SRT connections and feeds audio data into TinyIce streams.
+// SRTServer accepts SRT connections and feeds audio and video into TinyIce streams.
 // It uses the pure-Go gosrt library (no CGO required).
 type SRTServer struct {
 	relay    *Relay
@@ -25,9 +25,7 @@ type SRTServer struct {
 
 // srtConnInfo holds connection metadata established during HandleConnect.
 type srtConnInfo struct {
-	mount    string
-	password string
-	streamID string
+	mount string
 }
 
 // NewSRTServer creates a new SRT ingest server.
@@ -55,7 +53,6 @@ func (ss *SRTServer) Start() error {
 			if mount == "" {
 				logger.L.Warnw("SRT: Rejected connection with empty mount",
 					"remote", req.RemoteAddr(),
-					"stream_id", streamID,
 				)
 				req.Reject(srt.REJ_PEER)
 				return srt.REJECT
@@ -97,9 +94,7 @@ func (ss *SRTServer) Start() error {
 
 			// Store mount info for HandlePublish lookup by socket ID
 			ss.mountMap.Store(req.SocketId(), &srtConnInfo{
-				mount:    mount,
-				password: password,
-				streamID: streamID,
+				mount: mount,
 			})
 
 			logger.L.Infow("SRT: Accepting publish connection",
@@ -155,7 +150,7 @@ func (ss *SRTServer) IsRunning() bool {
 }
 
 // handlePublish processes an SRT publish connection, demuxing MPEG-TS and
-// broadcasting extracted audio to the appropriate TinyIce stream.
+// publishing timestamped audio and video to the stream and HLS frame hubs.
 func (ss *SRTServer) handlePublish(conn srt.Conn) {
 	defer conn.Close()
 	defer recoverIngest("srt", conn.RemoteAddr())
@@ -173,8 +168,22 @@ func (ss *SRTServer) handlePublish(conn srt.Conn) {
 	mount := info.mount
 
 	stream := ss.relay.GetOrCreateStream(mount)
+	if !stream.TryClaimSource(remoteAddr.String()) {
+		logger.L.Warnw("SRT: Mount in use", "mount", mount)
+		return
+	}
+	stream.SetSourceCloser(func() { conn.Close() })
+	name, visible := strings.TrimPrefix(mount, "/"), false
+	if ss.config != nil {
+		ss.config.LockMaps()
+		visible = ss.config.VisibleMounts[mount]
+		if settings := ss.config.AdvancedMounts[mount]; settings != nil && settings.NameOverride != "" {
+			name = settings.NameOverride
+		}
+		ss.config.UnlockMaps()
+	}
 	stream.mu.Lock()
-	stream.SourceIP = remoteAddr.String()
+	stream.Name, stream.Visible = name, visible
 	stream.ContentType = "audio/mpeg" // default for MPEG-TS with MP3
 	stream.mu.Unlock()
 
@@ -191,26 +200,64 @@ func (ss *SRTServer) handlePublish(conn srt.Conn) {
 	)
 
 	demuxer := NewTSDemuxer()
+	// The PMT precedes both kinds of payload. Set the codec before creating
+	// the video mount, even if video arrives before the first audio frame.
+	var audioType byte
+	setAudioType := func() {
+		if demuxer.audioType == audioType {
+			return
+		}
+		audioType = demuxer.audioType
+		stream.mu.Lock()
+		if audioType == audioStreamTypeAAC {
+			stream.ContentType = "audio/aac"
+		} else {
+			stream.ContentType = "audio/mpeg"
+		}
+		stream.mu.Unlock()
+	}
+	var adts srtADTS
 	demuxer.OnAudio(func(data []byte, pts int64) {
+		setAudioType()
 		stream.Broadcast(data, ss.relay)
+		if audioType != audioStreamTypeAAC {
+			stream.Frames.Publish(Frame{Kind: FrameAudio, PTS: pts, DTS: pts, Data: data})
+			return
+		}
+		adts.push(data, pts, stream.Frames.Publish)
 	})
-	// Previously the demuxer's OnVideo callback was never registered, so
-	// SRT video packets were parsed, tagged with keyframe status and
-	// then silently dropped. Broadcast them to the /video sub-mount so
-	// HLS (and any other video-aware consumer) can pick them up.
-	demuxer.OnVideo(func(data []byte, pts int64, isKeyframe bool) {
+	var headers []byte
+	demuxer.onVideoFrame = func(f Frame) {
 		if videoStream == nil {
-			videoStream = ss.relay.GetOrCreateStreamSized(videoMount, 8*1024*1024)
+			setAudioType()
+			vs := ss.relay.GetOrCreateStreamSized(videoMount, 8*1024*1024)
+			if !vs.TryClaimSource(remoteAddr.String()) {
+				conn.Close()
+				return
+			}
+			videoStream = vs
 			videoStream.mu.Lock()
-			videoStream.SourceIP = remoteAddr.String()
 			videoStream.ContentType = "video/h264"
 			videoStream.mu.Unlock()
 		}
-		if isKeyframe {
+		var width, height int
+		if f.Keyframe {
+			sps, pps := ExtractSPSPPS(f.Data)
+			if len(sps) > 0 && len(pps) > 0 {
+				width, height, _ = ParseSPSResolution(sps)
+				headers = append([]byte{0, 0, 0, 1}, sps...)
+				headers = append(headers, 0, 0, 0, 1)
+				headers = append(headers, pps...)
+				videoStream.StoreVideoHeaders(headers)
+			} else if len(headers) > 0 && len(sps) == 0 && len(pps) == 0 {
+				f.Data = append(append([]byte(nil), headers...), f.Data...)
+			}
 			videoStream.Buffer.RecordKeyframe(videoStream.Buffer.HeadOffset())
 		}
-		videoStream.Broadcast(data, ss.relay)
-	})
+		videoStream.RecordVideoSample(width, height, len(f.Data), f.Keyframe, time.Now())
+		videoStream.Broadcast(f.Data, ss.relay)
+		videoStream.Frames.Publish(f)
+	}
 
 	// Per-read deadline. A wedged peer can keep the SRT connection
 	// technically "alive" while delivering zero bytes — protocol-level
@@ -253,6 +300,46 @@ func (ss *SRTServer) handlePublish(conn srt.Conn) {
 	if videoStream != nil {
 		if st, ok := ss.relay.GetStream(videoMount); ok && st == videoStream {
 			ss.relay.RemoveStream(videoMount)
+		}
+	}
+}
+
+// A PES may hold multiple ADTS frames or end partway through one.
+// Its PTS applies to the first frame that starts in this PES.
+type srtADTS struct {
+	tail    []byte
+	tailPTS int64
+}
+
+func (a *srtADTS) push(data []byte, pts int64, publish func(Frame)) {
+	partial := len(a.tail) > 0
+	if partial {
+		data = append(a.tail, data...)
+	}
+	frames, tail := ParseADTSFrames(data)
+	a.tail = nil
+	// Derive timestamps from total samples to avoid cumulative rounding.
+	var samples int64
+	next := pts
+	for i, frame := range frames {
+		rate := int64(AACSampleRate(frame.SampleRateIdx))
+		if rate == 0 {
+			return
+		}
+		t := next
+		if partial && i == 0 {
+			t = a.tailPTS
+		} else {
+			samples += 1024 * int64(1+(frame.Data[6]&3))
+			next = pts + samples*90000/rate
+		}
+		publish(Frame{Kind: FrameAudio, PTS: t, DTS: t, Data: frame.Data})
+	}
+	// ADTS uses a 13-bit frame length. Discard invalid sync and lengths.
+	if len(tail) > 0 && len(tail) < 8192 && tail[0] == 0xff {
+		a.tail = tail
+		if !partial || len(frames) > 0 {
+			a.tailPTS = next
 		}
 	}
 }

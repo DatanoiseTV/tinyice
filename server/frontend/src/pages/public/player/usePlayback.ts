@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { connectAudio, elementVolumeWritable, getGraph, resumeAudio } from './audioGraph'
 import { mountPath, pickAudioSource } from './source'
-import type { HlsHandle } from './transports'
+import type { HlsHandle, VideoChoices } from './transports'
 
 export type Phase = 'idle' | 'connecting' | 'buffering' | 'playing' | 'paused' | 'reconnecting' | 'error'
 export type Mode = 'http' | 'webrtc'
@@ -37,6 +37,9 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
   const path = mountPath(mount)
   const elRef = useRef<HTMLMediaElement | null>(null)
   const hlsRef = useRef<HlsHandle | null>(null)
+  const [choices, setChoices] = useState<VideoChoices | null>(null)
+  const [videoHeight, setVideoHeight] = useState(0)
+  const reconnectRef = useRef<((reason: string) => void) | null>(null)
   const whepRef = useRef<(() => void) | null>(null)
   const attachedRef = useRef(false)
   const pendingVideo = useRef<Promise<boolean> | null>(null)
@@ -59,7 +62,9 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
 
   const teardown = useCallback(() => {
     clearTimeout(retryTimer.current)
-    hlsRef.current?.destroy()
+    hlsRef.current?.engine.destroy()
+    setChoices(null)
+    setVideoHeight(0)
     hlsRef.current = null
     whepRef.current?.()
     whepRef.current = null
@@ -104,8 +109,11 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
     }
     const url = await resolveHLSUrl(path)
     if (myGen !== gen.current) return false
-    const handle = await attachHLS(url, el, () => myGen === gen.current)
-    if (myGen !== gen.current) { handle?.destroy(); return false }
+    const handle = await attachHLS(url, el, () => myGen === gen.current, setChoices, (reason) => {
+      if (intent.current === 'play' && reconnectRef.current) reconnectRef.current(reason)
+      else fail('Video unavailable', reason)
+    })
+    if (myGen !== gen.current) { handle?.engine.destroy(); return false }
     hlsRef.current = handle
     // iOS Safari with preload=none can ignore a freshly set src and sit idle
     // with nothing buffered; an explicit load() makes it fetch the playlist.
@@ -135,6 +143,10 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
     try {
       if (hasVideo) {
         if (!(await attachVideo()) || myGen !== gen.current || intent.current !== 'play') return
+        // Load just the manifest on page entry. Segment downloads start
+        // only after the viewer has requested playback.
+        const hls = hlsRef.current?.engine
+        if (hls && !hls.loadingEnabled) hls.startLoad()
       } else if (modeRef.current === 'webrtc') {
         if (!attachedRef.current) {
           const { attachWHEP } = await import('./transports')
@@ -203,6 +215,17 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
     retryTimer.current = setTimeout(() => void start(), delay)
   }, [fail, start, teardown])
 
+  useEffect(() => { reconnectRef.current = reconnect }, [reconnect])
+
+  const goLive = useCallback(() => {
+    const el = elRef.current
+    if (!el) return
+    const position = hlsRef.current?.engine.liveSyncPosition
+    if (position != null && Number.isFinite(position)) el.currentTime = position
+    else if (el.seekable.length) el.currentTime = Math.max(el.seekable.start(0), el.seekable.end(el.seekable.length - 1) - 3)
+    if (el.paused) void start()
+  }, [start])
+
   const setMode = useCallback((m: Mode) => {
     if (m === modeRef.current) return
     modeRef.current = m
@@ -223,6 +246,7 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
     if (!el) return
     const on = (type: string, fn: () => void) => { el.addEventListener(type, fn); return () => el.removeEventListener(type, fn) }
     const offs = [
+      on('resize', () => { if (el instanceof HTMLVideoElement) setVideoHeight(el.videoHeight) }),
       on('playing', () => { retries.current = 0; setError(null); setPhase('playing') }),
       on('waiting', () => { if (intent.current === 'play') setPhase('buffering') }),
       on('stalled', () => { if (intent.current === 'play' && el.readyState < 3) setPhase('buffering') }),
@@ -307,11 +331,16 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
       if (typeof el.getVideoPlaybackQuality === 'function') {
         try { const q = el.getVideoPlaybackQuality(); dropped = q.droppedVideoFrames; total = q.totalVideoFrames } catch { /* ignore */ }
       }
-      const latency = typeof hlsRef.current?.latency === 'number' ? hlsRef.current.latency : 0
+      const latency = typeof hlsRef.current?.engine.latency === 'number' ? hlsRef.current.engine.latency : 0
       setStats({ bufferedSec: Math.max(0, bufferedSec), droppedFrames: dropped, totalFrames: total, latencySec: latency })
     }, 1000)
     return () => clearInterval(id)
   }, [phase])
 
-  return { bind, elRef, phase, error, mode, setMode, transport, volume, setVolume, muted, toggleMute, effective, elapsed, stats, toggle, start, stop, retry }
+  return {
+    choices, videoHeight, goLive,
+    chooseLevel: hlsRef.current?.chooseLevel, chooseTrack: hlsRef.current?.chooseTrack,
+    bind, elRef, phase, error, mode, setMode, transport, volume, setVolume,
+    muted, toggleMute, effective, elapsed, stats, toggle, start, stop, retry,
+  }
 }

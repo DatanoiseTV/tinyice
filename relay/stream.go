@@ -39,6 +39,7 @@ import (
 //	stream.Broadcast(audioData, relayInstance)
 //	offset, signal := stream.Subscribe("listener-id", 32*1024)
 type Stream struct {
+	preview previewCache
 	// Basic stream information
 	MountName   string // Mount point path (e.g., "/stream", "/live")
 	ContentType string // MIME type (e.g., "audio/mpeg", "audio/ogg")

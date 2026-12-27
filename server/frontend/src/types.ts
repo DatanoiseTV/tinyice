@@ -34,6 +34,7 @@ export interface PlayerData extends TinyIceBase {
 }
 
 export interface AdminData extends TinyIceBase {
+  srtPort?: string
   user: { username: string; role: 'superadmin' | 'admin' }
   mounts: string[]
 }

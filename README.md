@@ -192,7 +192,22 @@ Full pipeline notes, ABR/simulcast, and WHEP: **[Playback and Output](https://gi
 
 ---
 
+## Send video over SRT
+
+Enable `ingest.srt_enabled` and choose a UDP port (default 9000).
+Go Live → Other apps shows the caller address and stream ID prefix for
+the selected mount. Append its source password privately. Use a trusted
+network or VPN because the stream ID carries credentials. Send a single
+MPEG-TS program with H.264 and ADTS AAC, with regular keyframes. Watch
+through HLS at `/player/<mount>`. SRT is an input protocol here.
+
 ## Relay live video
+
+The guide, Explore and the room switcher use live JPEG previews when
+FFmpeg is on the server PATH. TinyIce caches each frame for 25 seconds
+and runs at most two preview jobs at once. Playback works without FFmpeg.
+The player and `/embed/stage` start in Auto quality. Browsers using hls.js
+can also select a rendition and alternate audio when available.
 
 Add a relay in Admin with an HTTPS URL ending in `.m3u8`, choose a mount
 such as `/stage`, and make it visible to list it in the stream guide.
