@@ -151,7 +151,7 @@ func (s *Server) apiGetStreams(w http.ResponseWriter, r *http.Request) {
 				Uptime:      st.Uptime,
 				CurrentSong: st.CurrentSong,
 				Name:        st.Name,
-				HasVideo:    videoMounts[st.MountName],
+				HasVideo:    videoMounts[st.MountName] || s.RelayM.HLS(st.MountName) != nil,
 			}
 			// Pull video metrics from the /video sibling (that's where
 			// ingest records them) so the parent row in the UI carries
@@ -1524,7 +1524,7 @@ func (s *Server) apiGetRelays(w http.ResponseWriter, r *http.Request) {
 	var result []relayInfo
 	for _, rc := range s.Config.Relays {
 		active := false
-		if st, ok := s.Relay.GetStream(rc.Mount); ok && st.SourceIP == "relay-pull" {
+		if st, ok := s.Relay.GetStream(rc.Mount); ok && st.GetSourceIP() == "relay-pull" {
 			active = true
 		}
 		result = append(result, relayInfo{
@@ -1609,7 +1609,7 @@ func (s *Server) apiCreateRelay(w http.ResponseWriter, r *http.Request) {
 	s.Config.SaveConfig()
 	// Restart the relay so new URL / burst / password take effect immediately.
 	s.RelayM.StopRelay(body.Mount)
-	s.RelayM.StartRelay(body.URL, body.Mount, effectivePassword, body.BurstSize, s.Config.VisibleMounts[body.Mount])
+	s.startRelay(body.URL, body.Mount, effectivePassword, body.BurstSize, s.Config.VisibleMounts[body.Mount])
 	action := "relay_created"
 	if found {
 		action = "relay_updated"
@@ -1686,7 +1686,7 @@ func (s *Server) apiToggleRelay(w http.ResponseWriter, r *http.Request) {
 		if rc.Mount == body.Mount {
 			rc.Enabled = !rc.Enabled
 			if rc.Enabled {
-				s.RelayM.StartRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[body.Mount])
+				s.startRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[body.Mount])
 			} else {
 				s.RelayM.StopRelay(body.Mount)
 			}

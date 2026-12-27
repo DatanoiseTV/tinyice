@@ -18,6 +18,7 @@ export interface Station {
   format: string
   bitrate: number
   listeners: number
+  viewers: number
   live: boolean
   hasVideo: boolean
   genre: string
@@ -30,6 +31,7 @@ interface PublicEvent {
   mount: string
   name?: string
   listeners?: number
+  viewers?: number
   bitrate?: string | number
   uptime?: string
   genre?: string
@@ -61,7 +63,7 @@ function seed(): Station[] {
   const list = page<Partial<LandingData>>().streams ?? []
   return list.map((s) => ({
     mount: s.mount, song: real(s.title), name: real(s.artist), format: s.format ?? '', bitrate: Number(s.bitrate) || 0,
-    listeners: s.listeners ?? 0, live: !!s.live, hasVideo: !!s.has_video, genre: '', description: '', uptime: '',
+    listeners: s.listeners ?? 0, viewers: 0, live: !!s.live, hasVideo: !!s.has_video, genre: '', description: '', uptime: '',
   }))
 }
 
@@ -101,6 +103,7 @@ export function useStations() {
             // Bitrate can arrive after connect (measured for sources that declare none): keep the last positive value.
             bitrate: kbps > 0 ? kbps : old?.bitrate ?? 0,
             listeners: e.listeners ?? 0,
+            viewers: e.viewers ?? 0,
             live: e.live ?? true,
             hasVideo: !!e.has_video,
             genre: real(e.genre),

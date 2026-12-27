@@ -39,7 +39,7 @@ export function PublicShell({ active, children, wide, bare }: { active?: string;
         <div className={cn('mx-auto flex h-14 items-center gap-3 px-5', wide ? 'max-w-[1280px]' : 'max-w-[1080px]')}>
           <a href="/" className="flex min-w-0 items-center gap-2.5 rounded-md" aria-label={`${m.title} home`}>
             <Brand />
-            <span className="truncate text-sm font-semibold tracking-tight">{m.title}</span>
+            <span className="truncate text-sm font-semibold tracking-tight max-[360px]:hidden">{m.title}</span>
           </a>
           <nav aria-label="Primary" className="ml-auto flex items-center gap-0.5">
             {links.map((l) => (

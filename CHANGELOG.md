@@ -5,6 +5,16 @@ All notable changes to this project are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- HLS video relays preserve upstream variants and alternate audio. The optional
+  FFmpeg worker can create a separate H.264 rendition using hardware or a
+  CPU that passes a local capacity check.
+- The public stream guide separates live video and audio, with search, saved
+  favorites, viewer counts and direct player links.
+
 ## [2.14.0] - 2026-12-17
 
 ### Added

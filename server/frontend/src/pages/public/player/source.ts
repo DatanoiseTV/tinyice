@@ -38,6 +38,7 @@ export async function pickAudioSource(path: string): Promise<string> {
 export function codecFromMime(mime: string | undefined): string {
   if (!mime) return '-'
   const l = mime.toLowerCase()
+  if (l.includes('mpegurl')) return '-' // HLS does not identify the audio codec.
   if (l.includes('opus')) return 'OPUS'
   if (l.includes('mp3') || l.includes('mpeg')) return 'MP3'
   if (l.includes('aac')) return 'AAC'

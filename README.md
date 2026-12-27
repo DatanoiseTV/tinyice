@@ -192,6 +192,19 @@ Full pipeline notes, ABR/simulcast, and WHEP: **[Playback and Output](https://gi
 
 ---
 
+## Relay live video
+
+Add a relay in Admin with an HTTPS URL ending in `.m3u8`, choose a mount
+such as `/stage`, and make it visible to list it in the stream guide.
+Open `/player/stage` or use `/stage/playlist.m3u8` in an HLS player.
+TinyIce relays the original qualities and alternate audio tracks on demand.
+Viewers share a 24 MiB cache per mount. Use clear MPEG-TS HLS with
+same-origin playlist and segment links. See the [HTTP contract](docs/api-contract.md).
+
+For another resolution or bitrate, run the optional
+[H.264 worker](contrib/video-relay/README.md) on the server or a separate
+encoder host. It supports VideoToolbox, VAAPI, NVENC and profiled CPU encoding.
+
 ## Documentation
 
 The complete operator and developer reference lives in the

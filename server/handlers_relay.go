@@ -52,7 +52,7 @@ func (s *Server) handleAddRelay(w http.ResponseWriter, r *http.Request) {
 			}
 
 			s.Config.SaveConfig()
-			s.RelayM.StartRelay(u, m, pw, burst, s.Config.VisibleMounts[m])
+			s.startRelay(u, m, pw, burst, s.Config.VisibleMounts[m])
 		}
 	}
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
@@ -70,7 +70,7 @@ func (s *Server) handleToggleRelay(w http.ResponseWriter, r *http.Request) {
 			if rc.Mount == mount {
 				rc.Enabled = !rc.Enabled
 				if rc.Enabled {
-					s.RelayM.StartRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[mount])
+					s.startRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[mount])
 				} else {
 					s.RelayM.StopRelay(mount)
 				}
@@ -112,7 +112,7 @@ func (s *Server) handleRestartRelay(w http.ResponseWriter, r *http.Request) {
 	if ok && user.Role == config.RoleSuperAdmin {
 		for _, rc := range s.Config.Relays {
 			if rc.Mount == mount {
-				s.RelayM.StartRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[mount])
+				s.startRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[mount])
 				break
 			}
 		}

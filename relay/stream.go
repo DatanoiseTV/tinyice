@@ -50,6 +50,7 @@ type Stream struct {
 
 	// Timing and source information
 	Started          time.Time // When the stream was created
+	hlsReserved      bool      // Keep the relay mount reserved during upstream outages.
 	SourceIP         string    // IP address of the source client
 	sourceCloser     func()    // terminates the source connection (see KickSource)
 	LastDataReceived time.Time // Last time data was received from source
@@ -191,7 +192,7 @@ func (s *Stream) SetSourceIP(ip string) {
 func (s *Stream) TryClaimSource(ip string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.SourceIP != "" {
+	if s.hlsReserved || s.SourceIP != "" {
 		return false
 	}
 	s.SourceIP = ip
@@ -230,7 +231,7 @@ func (s *Stream) KickSource() {
 func (s *Stream) ClaimSourceIfFree(label string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.SourceIP != "" && s.SourceIP != label {
+	if s.hlsReserved || (s.SourceIP != "" && s.SourceIP != label) {
 		return false
 	}
 	s.SourceIP = label

@@ -33,12 +33,13 @@ func (s *Server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	pageData["format"] = snap.ContentType
 	pageData["bitrate"] = snap.Bitrate
 	pageData["listeners"] = snap.ListenersCount
-	pageData["hasWebRTC"] = true
-	// hasVideo is true iff a live /video sub-mount exists; the frontend
+	isRelay := s.RelayM.HLS(mount) != nil
+	pageData["hasWebRTC"] = !isRelay
+	// Video comes from a /video sub-mount or an HLS relay; the frontend
 	// uses it to decide between <audio> and <video> and between the raw
 	// mount URL and the HLS playlist.
 	_, hasVideo := s.Relay.GetStream(mount + "/video")
-	pageData["hasVideo"] = hasVideo
+	pageData["hasVideo"] = hasVideo || isRelay
 	// hasHLS tells the player whether an HLS playlist for this mount can
 	// exist at all. It cannot when the audio codec is outside what the
 	// MPEG-TS muxer can declare (Opus, FLAC, Vorbis) — which is every
@@ -46,7 +47,7 @@ func (s *Server) handlePlayer(w http.ResponseWriter, r *http.Request) {
 	// playlist the server refuses to build and the browser reported
 	// MEDIA_ERR_SRC_NOT_SUPPORTED; with it the player goes straight to
 	// WHEP, which carries Opus + H.264 natively.
-	pageData["hasHLS"] = stream.HLSMuxableAudio()
+	pageData["hasHLS"] = isRelay || stream.HLSMuxableAudio()
 	s.shell.Render(w, "player", snap.Name+" — "+s.Config.PageTitle, pageData)
 }
 

@@ -186,7 +186,7 @@ func (s *Server) collectStatsPayload(user *config.User) ([]byte, error) {
 	relays := make([]relayEventInfo, len(s.Config.Relays))
 	for i, rc := range s.Config.Relays {
 		relays[i] = relayEventInfo{URL: rc.URL, Mount: rc.Mount, Active: false, Enabled: rc.Enabled}
-		if st, ok := s.Relay.GetStream(rc.Mount); ok && st.SourceIP == "relay-pull" {
+		if st, ok := s.Relay.GetStream(rc.Mount); ok && st.GetSourceIP() == "relay-pull" {
 			relays[i].Active = true
 		}
 	}
@@ -453,7 +453,7 @@ func (s *Server) handlePublicEvents(w http.ResponseWriter, r *http.Request) {
 				Mount: st.MountName, Name: st.Name, Listeners: st.ListenersCount,
 				Bitrate: st.Bitrate, Uptime: st.Uptime, Genre: st.Genre,
 				Description: st.Description, CurrentSong: st.CurrentSong,
-				Live: st.SourceIP != "", HasVideo: videoMounts[st.MountName],
+				Live: st.SourceIP != "", HasVideo: videoMounts[st.MountName] || s.RelayM.HLS(st.MountName) != nil,
 			}
 			if liveStream, ok := s.Relay.GetStream(st.MountName); ok {
 				entry.Viewers = liveStream.ViewerCount()

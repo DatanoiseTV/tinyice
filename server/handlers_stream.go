@@ -493,6 +493,10 @@ func (s *Server) handleListener(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
+	if s.RelayM.HLS(r.URL.Path) != nil {
+		http.Redirect(w, r, r.URL.EscapedPath()+"/playlist.m3u8", http.StatusTemporaryRedirect)
+		return
+	}
 	originalMount := r.URL.Path
 	mount := originalMount
 
@@ -951,7 +955,7 @@ func (s *Server) visibleStreamList() []map[string]interface{} {
 				"bitrate":   st.Bitrate,
 				"listeners": st.ListenersCount,
 				"live":      st.SourceIP != "",
-				"has_video": videoMounts[st.MountName],
+				"has_video": videoMounts[st.MountName] || s.RelayM.HLS(st.MountName) != nil,
 			})
 		}
 	}

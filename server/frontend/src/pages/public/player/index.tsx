@@ -71,7 +71,7 @@ export function Player() {
   const mount = data.mount ?? ''
   const hasVideo = !!data.hasVideo
   const hasHLS = data.hasHLS
-  const playback = usePlayback({ mount, hasVideo, hasHLS: hasHLS !== false, initialMode: initialMode() })
+  const playback = usePlayback({ mount, hasVideo, hasHLS: hasHLS !== false, initialMode: data.hasWebRTC === false ? 'http' : initialMode() })
   const { phase, error, mode, setMode, volume, setVolume, muted, toggleMute, elapsed, toggle, retry, elRef } = playback
 
   const { song, name, audience, sourceLive, source } = useNowPlaying(data)
@@ -138,7 +138,7 @@ export function Player() {
 
   const status = statusOf(phase, sourceLive)
   const active = phase === 'playing' || phase === 'buffering' || phase === 'connecting' || phase === 'reconnecting'
-  const showModeToggle = hasVideo ? hasHLS !== false : /opus|ogg/i.test(data.format ?? '') && data.hasWebRTC !== false
+  const showModeToggle = hasVideo ? data.hasWebRTC !== false && hasHLS !== false : /opus|ogg/i.test(data.format ?? '') && data.hasWebRTC !== false
   const meta = (
     <div className="flex flex-wrap items-center gap-2">
       {source.audioCodec !== '-' && <Badge>{source.audioCodec}</Badge>}

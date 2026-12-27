@@ -23,6 +23,10 @@ func (s *Server) handleHLSPlaylist(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if s.serveRelayHLS(w, r, mount) {
+		return
+	}
+
 	// Lazily register an HLS output on first request. This keeps us from
 	// segmenting mounts nobody ever asks for, and lets ingest paths
 	// (RTMP, SRT, Icecast SOURCE) just broadcast bytes without caring
@@ -423,4 +427,22 @@ func (s *Server) UnregisterHLS(mount string) {
 		delete(s.hlsLastAccess, mount)
 	}
 	s.hlsMu.Unlock()
+}
+
+func (s *Server) serveRelayHLS(w http.ResponseWriter, r *http.Request, mount string) bool {
+	h := s.RelayM.HLS(mount)
+	if h == nil {
+		return false
+	}
+	if s.Config.DisabledMounts[mount] || s.isBanned(s.clientIP(r)) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return true
+	}
+	if strings.HasSuffix(r.URL.Path, ".m3u8") && r.Method == http.MethodGet {
+		if st, ok := s.Relay.GetStream(mount); ok {
+			st.RecordViewer(s.clientIP(r), time.Now())
+		}
+	}
+	h.ServeHTTP(w, r)
+	return true
 }

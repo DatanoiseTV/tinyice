@@ -364,6 +364,9 @@ func (s *Server) setupRoutes() *http.ServeMux {
 		}
 
 		path := r.URL.Path
+		if mount, _, found := strings.Cut(path, "/relay-hls/"); found && s.serveRelayHLS(w, r, mount) {
+			return
+		}
 		if strings.HasSuffix(path, "/master.m3u8") {
 			s.handleHLSMaster(w, r)
 			return
@@ -840,7 +843,7 @@ func (s *Server) ReloadConfig(cfg *config.Config) {
 	s.RelayM.StopAll()
 	for _, rc := range s.Config.Relays {
 		if rc.Enabled {
-			s.RelayM.StartRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[rc.Mount])
+			s.startRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[rc.Mount])
 		}
 	}
 	s.TranscoderM.StopAll()
@@ -875,7 +878,7 @@ func (s *Server) Start() error {
 
 	for _, rc := range s.Config.Relays {
 		if rc.Enabled {
-			s.RelayM.StartRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[rc.Mount])
+			s.startRelay(rc.URL, rc.Mount, rc.Password, rc.BurstSize, s.Config.VisibleMounts[rc.Mount])
 		}
 	}
 	for _, tc := range s.Config.Transcoders {
@@ -951,4 +954,12 @@ func (s *Server) Start() error {
 	logger.L.Infof("Starting TinyIce on [::]:%s and 0.0.0.0:%s (HTTP)", port, port)
 	combined := newMultiListener(listeners)
 	return srv.Serve(combined)
+}
+
+func (s *Server) startRelay(url, mount, password string, burst int, visible bool) {
+	name := ""
+	if adv := s.Config.AdvancedMounts[mount]; adv != nil {
+		name = adv.NameOverride
+	}
+	s.RelayM.StartNamedRelay(url, mount, password, burst, visible, name)
 }

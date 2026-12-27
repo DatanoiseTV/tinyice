@@ -78,6 +78,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 /** Play/stop button used by every station row and card. */
 export function PlayButton({ station, size = 'md' }: { station: Station; size?: 'md' | 'lg' }) {
   const p = useMiniPlayer()
+  if (station.hasVideo && station.live) {
+    return (
+      <a href={playerPath(station.mount)} aria-label={`Watch ${station.name || station.mount}`}
+        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-accent px-3 text-[13px] font-semibold text-accent-fg transition hover:brightness-110">
+        <Icon name="play" size={16} /> Watch
+      </a>
+    )
+  }
   const active = p.mount === station.mount
   const busy = active && p.status === 'loading'
   const playing = active && p.status !== 'error' && p.status !== 'idle'

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Badge } from '@/ui/display'
 import { Legend, Tally } from '@/ui/console'
 import { Icon } from '@/ui/icons'
@@ -16,7 +16,7 @@ function Poster({ s, className }: { s: Station; className?: string }) {
 }
 
 function Meta({ s }: { s: Station }) {
-  const fmt = s.format ? codec(s.format) : ''
+  const fmt = s.format.includes('mpegurl') ? 'HLS' : s.format ? codec(s.format) : ''
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {fmt && <Badge>{fmt}</Badge>}
@@ -27,11 +27,13 @@ function Meta({ s }: { s: Station }) {
   )
 }
 
-function Listeners({ n }: { n: number }) {
+function Audience({ s }: { s: Station }) {
+  const n = s.hasVideo ? s.viewers : s.listeners
+  const label = s.hasVideo ? 'viewer' : 'listener'
   return (
-    <span className="inline-flex items-baseline gap-1.5" title={`${n} listening`}>
+    <span className="inline-flex items-baseline gap-1.5">
       <span className="num font-mono text-[15px] font-medium text-ink">{n}</span>
-      <Legend>{n === 1 ? 'listener' : 'listeners'}</Legend>
+      <Legend>{label}{n !== 1 && 's'}</Legend>
     </span>
   )
 }
@@ -39,7 +41,7 @@ function Listeners({ n }: { n: number }) {
 function Actions({ s }: { s: Station }) {
   return (
     <div className="flex items-center gap-0.5">
-      <CopyButton text={streamUrl(s.mount)} label="Copy stream URL" />
+      <CopyButton text={streamUrl(s.mount) + (s.format.includes('mpegurl') ? '/playlist.m3u8' : '')} label="Copy stream URL" />
       <a href={playerPath(s.mount)} aria-label={`Open player for ${s.mount}`} title="Open player" className="flex size-7 items-center justify-center rounded-md text-faint transition-colors hover:bg-hover hover:text-ink">
         <Icon name="external" size={14} />
       </a>
@@ -48,22 +50,22 @@ function Actions({ s }: { s: Station }) {
 }
 
 function Lines({ s, big }: { s: Station; big?: boolean }) {
-  const nowPlaying = s.song || (s.live ? 'No track information' : 'Off air')
+  const nowPlaying = s.song || s.name || s.mount
   return (
     <>
       <div className="flex items-center gap-2">
         <Tally on={s.live} />
-        <span className="truncate font-mono text-[11px] text-faint">{s.mount}</span>
+        <span className="min-w-0 [overflow-wrap:anywhere] font-mono text-[11px] text-faint">{s.mount}</span>
         {s.live && <Legend className="text-live">Live</Legend>}
       </div>
-      <div className={cn('mt-1 truncate font-medium text-ink', big ? 'text-base' : 'text-[14px]', !s.song && 'text-muted')} title={nowPlaying}>{nowPlaying}</div>
-      <div className="truncate text-xs text-muted">{s.name && s.name !== s.mount ? s.name : s.description || ' '}</div>
+      <div className={cn('mt-1 [overflow-wrap:anywhere] font-medium text-ink', big ? 'text-base' : 'text-[14px]', !s.live && 'text-muted')} title={nowPlaying}>{nowPlaying}</div>
+      <div className="[overflow-wrap:anywhere] text-xs text-muted">{s.song && s.name && s.name !== s.mount ? s.name : (big && s.description) || ' '}</div>
     </>
   )
 }
 
 /** Dense board row: the landing page list. */
-export function StationRow({ s }: { s: Station }) {
+export function StationRow({ s, favorite }: { s: Station; favorite: ReactNode }) {
   const p = useMiniPlayer()
   const active = p.mount === s.mount
   return (
@@ -75,9 +77,9 @@ export function StationRow({ s }: { s: Station }) {
         <div className="mt-2 md:hidden"><Meta s={s} /></div>
       </div>
       <div className="hidden shrink-0 md:block"><Meta s={s} /></div>
-      <div className="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:justify-between max-sm:pl-14">
-        <Listeners n={s.listeners} />
-        <Actions s={s} />
+      <div className="flex shrink-0 items-center gap-3 max-sm:w-full max-sm:justify-between min-[370px]:max-sm:pl-14">
+        <Audience s={s} />
+        <div className="flex items-center [&_button]:size-9 [&_a]:size-9"><Actions s={s} />{favorite}</div>
       </div>
     </li>
   )
@@ -94,9 +96,9 @@ export function StationCard({ s }: { s: Station }) {
         <Lines s={s} big />
         <div className="mt-3"><Meta s={s} /></div>
         {s.description && <p className="mt-2 line-clamp-2 text-xs text-muted">{s.description}</p>}
-        <div className="mt-auto flex items-center justify-between gap-3 pt-4">
-          <div className="flex items-center gap-2.5"><PlayButton station={s} /><Listeners n={s.listeners} /></div>
-          <Actions s={s} />
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-4">
+          <div className="flex items-center gap-2.5"><PlayButton station={s} /><Audience s={s} /></div>
+          <div className="flex items-center [&_button]:size-9 [&_a]:size-9"><Actions s={s} /></div>
         </div>
       </div>
     </li>

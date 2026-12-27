@@ -45,6 +45,7 @@ const (
 )
 
 type RelayInstance struct {
+	hls            *HLSRelay
 	URL            string
 	Mount          string
 	Password       string
@@ -80,6 +81,10 @@ func NewRelayManager(r *Relay) *RelayManager {
 }
 
 func (rm *RelayManager) StartRelay(url, mount, password string, burstSize int, visible bool) {
+	rm.StartNamedRelay(url, mount, password, burstSize, visible, "")
+}
+
+func (rm *RelayManager) StartNamedRelay(url, mount, password string, burstSize int, visible bool, name string) {
 	rm.mu.Lock()
 	defer rm.mu.Unlock()
 
@@ -100,6 +105,11 @@ func (rm *RelayManager) StartRelay(url, mount, password string, burstSize int, v
 	}
 	rm.instances[mount] = inst
 
+	if h := newHLSRelay(ctx, rm.client, inst); h != nil {
+		inst.hls = h
+		go h.run(rm.relay, inst, name)
+		return
+	}
 	go rm.runRelay(ctx, inst)
 }
 
@@ -137,10 +147,13 @@ func (rm *RelayManager) StopAll() {
 
 func (inst *RelayInstance) Stop() {
 	inst.mu.Lock()
-	defer inst.mu.Unlock()
 	if inst.cancel != nil {
 		inst.cancel()
 		inst.Active = false
+	}
+	inst.mu.Unlock()
+	if inst.hls != nil {
+		<-inst.hls.done
 	}
 }
 
