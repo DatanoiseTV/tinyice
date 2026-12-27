@@ -94,7 +94,8 @@ export async function attachHLS(
   }
   const hls = new Hls({
     autoStartLoad: false, enableWorker: true, lowLatencyMode: false, startLevel: 0,
-    liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 10,
+    // Allow a 15-second replay even on streams with one-second segments.
+    liveSyncDurationCount: 4, liveMaxLatencyDurationCount: 20,
     maxBufferLength: 30, backBufferLength: 30,
   })
   const levelKey = `tinyice-level:${url}`

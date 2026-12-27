@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Five-second rewind and a draggable 15-second replay window for HLS
+  players and embeds, with arrow shortcuts and a live offset indicator.
+
 - Live video thumbnails on the guide, Explore and room switcher, with a
   shared video player for embeds, quality controls and alternate audio.
 - SRT encoder instructions in Go Live when the listener is enabled.

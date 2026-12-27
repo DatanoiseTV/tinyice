@@ -85,7 +85,7 @@ Dark and light themes, phone layouts for every page.
 | **Transcoder** | Pure-Go multi-codec decode → MP3 or Opus with automatic resampling. No FFmpeg dependency. |
 | **AutoDJ** | Multi-instance, keyframe-accurate pacing, shuffle/loop/queue, MPD protocol per instance, external track hooks |
 | **Auth** | Username + bcrypt · Passkeys (WebAuthn) · OIDC/OAuth2 · Bearer API tokens · per-mount source passwords |
-| **Player** | 16:9 video layout · live poster thumbnails · stats overlay (codec/res/fps/GOP/bitrate, dropped frames, buffer, latency) · 60 s DVR seek |
+| **Player** | 16:9 video layout · live poster thumbnails · stats overlay (codec/res/fps/GOP/bitrate, dropped frames, buffer, latency) · 15 s HLS replay |
 | **Admin UI** | Dark and light console UI · command palette (Ctrl/Cmd+K) · guided first-run setup · browser broadcasting with level meters and limiter · live audience map · phone layouts |
 | **Ops** | Prometheus metrics · structured logging · ACME auto-HTTPS · zero-downtime hot-swap · multi-arch Docker on GHCR |
 | **Deploy** | One static Go binary (~25 MB), all assets embedded · multi-arch Docker image · `.deb` / `.rpm` packages |
@@ -206,6 +206,11 @@ through HLS at `/player/<mount>`. SRT is an input protocol here.
 The guide, Explore and the room switcher use live JPEG previews when
 FFmpeg is on the server PATH. TinyIce caches each frame for 25 seconds
 and runs at most two preview jobs at once. Playback works without FFmpeg.
+During HLS playback, press the rewind button to replay five seconds or
+drag the timeline through up to 15 seconds of buffered video. Left and
+right arrows move five seconds at a time. Select Live to rejoin the stream.
+The available history builds as you watch and stays in the browser.
+
 The player and `/embed/stage` start in Auto quality. Browsers using hls.js
 can also select a rendition and alternate audio when available.
 

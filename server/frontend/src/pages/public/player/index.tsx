@@ -180,6 +180,7 @@ export function Player() {
         <span className="inline-flex items-center gap-1.5"><Kbd>Space</Kbd>play</span>
         <span className="inline-flex items-center gap-1.5"><Kbd>M</Kbd>mute</span>
         <span className="inline-flex items-center gap-1.5"><Kbd>Up</Kbd><Kbd>Down</Kbd>volume</span>
+        {hasVideo && playback.transport === 'HLS' && <span className="inline-flex items-center gap-1.5"><Kbd>←</Kbd><Kbd>→</Kbd>5s</span>}
         {hasVideo && <span className="inline-flex items-center gap-1.5"><Kbd>F</Kbd>fullscreen</span>}
       </span>
       <span className="ml-auto">Powered by TinyIce {shortVersion(data.version)}</span>

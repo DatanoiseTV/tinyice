@@ -36,6 +36,7 @@ function loadVolume(): number {
 export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
   const path = mountPath(mount)
   const elRef = useRef<HTMLMediaElement | null>(null)
+  const liveClock = useRef<number | null>(null)
   const hlsRef = useRef<HlsHandle | null>(null)
   const [choices, setChoices] = useState<VideoChoices | null>(null)
   const [videoHeight, setVideoHeight] = useState(0)
@@ -65,6 +66,7 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
     hlsRef.current?.engine.destroy()
     setChoices(null)
     setVideoHeight(0)
+    liveClock.current = null
     hlsRef.current = null
     whepRef.current?.()
     whepRef.current = null
@@ -217,9 +219,35 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
 
   useEffect(() => { reconnectRef.current = reconnect }, [reconnect])
 
+  // Seek only inside the continuous buffered range containing the playhead.
+  // Some MSE implementations advertise the entire timeline as seekable.
+  const timeline = useCallback(() => {
+    const el = elRef.current
+    if (!el) return null
+    const now = el.currentTime
+    // Measure replay against normal playback, excluding startup latency.
+    const live = liveClock.current == null ? now : liveClock.current + performance.now() / 1000
+    for (let i = 0; i < el.buffered.length; i++) {
+      if (el.buffered.start(i) > now || el.buffered.end(i) < now) continue
+      const edge = Math.max(now, Math.min(live, el.buffered.end(i) - 0.1))
+      const earliest = Math.min(now, Math.max(el.buffered.start(i) + 0.1, edge - 15))
+      return { earliest, now, edge, live }
+    }
+    return null
+  }, [])
+
+  const seek = useCallback((target: number) => {
+    const el = elRef.current
+    const range = timeline()
+    if (!el || !range) return
+    liveClock.current ??= el.currentTime - performance.now() / 1000
+    el.currentTime = Math.max(range.earliest, Math.min(target, range.edge))
+  }, [timeline])
+
   const goLive = useCallback(() => {
     const el = elRef.current
     if (!el) return
+    liveClock.current = null
     const position = hlsRef.current?.engine.liveSyncPosition
     if (position != null && Number.isFinite(position)) el.currentTime = position
     else if (el.seekable.length) el.currentTime = Math.max(el.seekable.start(0), el.seekable.end(el.seekable.length - 1) - 3)
@@ -247,10 +275,18 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
     const on = (type: string, fn: () => void) => { el.addEventListener(type, fn); return () => el.removeEventListener(type, fn) }
     const offs = [
       on('resize', () => { if (el instanceof HTMLVideoElement) setVideoHeight(el.videoHeight) }),
-      on('playing', () => { retries.current = 0; setError(null); setPhase('playing') }),
+      on('playing', () => {
+        if (liveClock.current != null && el.currentTime >= liveClock.current + performance.now() / 1000 - 0.1) {
+          liveClock.current = null
+        }
+        retries.current = 0
+        setError(null)
+        setPhase('playing')
+      }),
       on('waiting', () => { if (intent.current === 'play') setPhase('buffering') }),
       on('stalled', () => { if (intent.current === 'play' && el.readyState < 3) setPhase('buffering') }),
       on('pause', () => {
+        if (hasVideo && el.readyState >= 2 && !el.ended) liveClock.current ??= el.currentTime - performance.now() / 1000
         // Native pause (media key, headset unplugged, OS control).
         if (intent.current === 'play' && !el.ended && (el.getAttribute('src') !== null || el.srcObject)) { intent.current = 'pause'; setPhase('paused') }
       }),
@@ -338,7 +374,7 @@ export function usePlayback({ mount, hasVideo, hasHLS, initialMode }: Options) {
   }, [phase])
 
   return {
-    choices, videoHeight, goLive,
+    choices, videoHeight, goLive, timeline, seek,
     chooseLevel: hlsRef.current?.chooseLevel, chooseTrack: hlsRef.current?.chooseTrack,
     bind, elRef, phase, error, mode, setMode, transport, volume, setVolume,
     muted, toggleMute, effective, elapsed, stats, toggle, start, stop, retry,
